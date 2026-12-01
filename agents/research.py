@@ -1,11 +1,18 @@
-"""Dummy research agent. Returns a placeholder finding."""
+"""Research agent. Uses Gemini to produce research notes."""
 
+from core.llm import ask
 from core.models import TaskState
+
+PROMPT = (
+    "You are NETRA Research, a research assistant. "
+    "Give a clear, structured summary with key points "
+    "and open questions.\n\nTopic: {task}"
+)
 
 
 def run(state: TaskState) -> dict[str, str]:
-    """Record that research handled this task."""
+    """Run research on the task using Gemini."""
     return {
         "agent": "research",
-        "result": f"[research] Notes on: {state.task}",
+        "result": ask(PROMPT.format(task=state.task)),
     }
