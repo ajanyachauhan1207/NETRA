@@ -1,0 +1,10 @@
+---
+alwaysApply: true
+---
+
+NETRA: modular multi-agent AI system.
+Stack: Python, LangGraph, FastAPI.
+NETRA Core orchestrates 8 agents.
+Agents live in agents/, one file each.
+Use type hints, pydantic models.
+Keep code simple, commented.
