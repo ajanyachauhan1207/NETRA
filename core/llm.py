@@ -8,16 +8,23 @@ _client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
 MODELS = ["gemini-3.5-flash", "gemini-3.5-flash-lite"]
 
 
-def ask(prompt: str) -> str:
-    last = ""
+def generate(contents, config=None):
+    """Call Gemini with retry and model fallback."""
+    last = None
     for model in MODELS:
         for attempt in range(3):
             try:
-                r = _client.models.generate_content(
-                    model=model, contents=prompt
+                return _client.models.generate_content(
+                    model=model, contents=contents, config=config
                 )
-                return r.text or ""
             except Exception as e:
-                last = str(e)
+                last = e
                 time.sleep(2 ** attempt)
-    return f"LLM error: {last}"
+    raise RuntimeError(f"LLM failed: {last}")
+
+
+def ask(prompt: str) -> str:
+    try:
+        return generate(prompt).text or ""
+    except Exception as e:
+        return f"LLM error: {e}"
