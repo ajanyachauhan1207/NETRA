@@ -21,13 +21,17 @@ def _safe(path: str) -> Path:
 
 def web_search(query: str) -> str:
     """Search the web. Returns top results with title, url, snippet."""
-    try:
-        rows = DDGS().text(query, max_results=5)
-    except Exception as e:
-        return f"Search error: {e}"
-    return "\n\n".join(
-        f"{r['title']}\n{r['href']}\n{r['body']}" for r in rows
-    ) or "No results."
+    for attempt in range(3):
+        try:
+            rows = list(DDGS().text(query, max_results=5))
+            if rows:
+                return "\n\n".join(
+                    f"{r['title']}\n{r['href']}\n{r['body']}" for r in rows
+                )
+        except Exception:
+            pass
+        time.sleep(1.5 * (attempt + 1))
+    return "Search failed after retries. Try a different query."
 
 
 def fetch_page(url: str) -> str:
