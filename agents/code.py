@@ -20,8 +20,13 @@ class CodeAgent(BaseAgent):
 _agent = CodeAgent(tools=[write_file, read_file, list_files, run_python])
 
 
-def run(state: TaskState) -> dict[str, str]:
-    result = _agent.run(state.task)
+def run(state: TaskState) -> dict:
+    result = _agent.run(state.task, require_approval=state.require_approval)
     for s in result.steps:
         print(f"[{s.kind}] {s.name}: {s.data[:100]}")
-    return {"agent": "code", "result": result.answer}
+    return {
+        "agent": "code",
+        "result": result.answer,
+        "status": result.status,
+        "approval_id": result.approval_id,
+    }

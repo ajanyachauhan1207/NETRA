@@ -1,0 +1,12 @@
+services:
+  netra-api:
+    build: .
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    volumes:
+      - ./workspace:/app/workspace
+      - ./memory:/app/memory
+      - ./logs:/app/logs
+    restart: unless-stopped

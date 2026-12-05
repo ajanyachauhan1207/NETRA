@@ -4,7 +4,7 @@ import json
 import re
 
 from core.llm import ask
-from core.models import TaskState
+from core.models import EvaluationReport, TaskState
 
 _NUM = re.compile(r"(?<![\w.\-])-?\d+(?:\.\d+)?")
 _URL = re.compile(r"https?://[^\s)\]>\"'`*,]+")
@@ -125,13 +125,33 @@ def evaluate(module, task: str) -> dict:
     }
     report.update(_judge(res.answer, evidence))
     return report
+
+
+def evaluate_report(module, task: str) -> EvaluationReport:
+    """Run an agent module on a task and return a typed EvaluationReport."""
+    r = evaluate(module, task)
+    passed = (
+        not r["no_evidence"]
+        and not r["ungrounded_numbers"]
+        and not r["ungrounded_urls"]
+        and int(r.get("judge_score") or 0) >= 4
+    )
+    return EvaluationReport(
+        task=task,
+        agent=r["agent"],
+        ungrounded_numbers=r["ungrounded_numbers"],
+        ungrounded_urls=r["ungrounded_urls"],
+        judge_score=r.get("judge_score"),
+        unsupported_claims=r.get("unsupported_claims", []),
+        passed=passed,
+    )
     """NETRA Eval: checks that an agent's answer is grounded in its tool evidence."""
 
 import json
 import re
 
 from core.llm import ask
-from core.models import TaskState
+from core.models import EvaluationReport, TaskState
 
 _NUM = re.compile(r"(?<![\w.\-])-?\d+(?:\.\d+)?")
 _URL = re.compile(r"https?://[^\s)\]>\"'`*,]+")
@@ -234,3 +254,23 @@ def evaluate(module, task: str) -> dict:
     }
     report.update(_judge(res.answer, evidence))
     return report
+
+
+def evaluate_report(module, task: str) -> EvaluationReport:
+    """Run an agent module on a task and return a typed EvaluationReport."""
+    r = evaluate(module, task)
+    passed = (
+        not r["no_evidence"]
+        and not r["ungrounded_numbers"]
+        and not r["ungrounded_urls"]
+        and int(r.get("judge_score") or 0) >= 4
+    )
+    return EvaluationReport(
+        task=task,
+        agent=r["agent"],
+        ungrounded_numbers=r["ungrounded_numbers"],
+        ungrounded_urls=r["ungrounded_urls"],
+        judge_score=r.get("judge_score"),
+        unsupported_claims=r.get("unsupported_claims", []),
+        passed=passed,
+    )

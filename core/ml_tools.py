@@ -2,35 +2,27 @@
 
 import json
 
-import joblib
-import numpy as np
-import pandas as pd
-from sklearn.compose import ColumnTransformer
-from sklearn.ensemble import (
-    GradientBoostingClassifier,
-    GradientBoostingRegressor,
-    RandomForestClassifier,
-    RandomForestRegressor,
-)
-from sklearn.impute import SimpleImputer
-from sklearn.inspection import permutation_importance
-from sklearn.linear_model import LogisticRegression, Ridge
-from sklearn.metrics import accuracy_score, f1_score, r2_score
-from sklearn.model_selection import cross_val_score, train_test_split
-from sklearn.pipeline import Pipeline
-from sklearn.preprocessing import OneHotEncoder, StandardScaler
-from sklearn.tree import DecisionTreeClassifier, DecisionTreeRegressor
-
 from core.tools import WORKSPACE, _safe
 
 MODEL_PATH = WORKSPACE / "models" / "best_model.joblib"
 
 
-def _load(path: str) -> pd.DataFrame:
-    return pd.read_csv(_safe(path))
+def _pd():
+    import pandas as pd
+
+    return pd
 
 
-def _preprocessor(X: pd.DataFrame) -> ColumnTransformer:
+def _load(path: str):
+    return _pd().read_csv(_safe(path))
+
+
+def _preprocessor(X):
+    from sklearn.compose import ColumnTransformer
+    from sklearn.impute import SimpleImputer
+    from sklearn.pipeline import Pipeline
+    from sklearn.preprocessing import OneHotEncoder, StandardScaler
+
     num = X.select_dtypes(include="number").columns.tolist()
     cat = [c for c in X.columns if c not in num]
     num_pipe = Pipeline(
@@ -45,11 +37,14 @@ def _preprocessor(X: pd.DataFrame) -> ColumnTransformer:
     return ColumnTransformer([("num", num_pipe, num), ("cat", cat_pipe, cat)])
 
 
-def _is_classification(y: pd.Series) -> bool:
+def _is_classification(y) -> bool:
+    pd = _pd()
     return (not pd.api.types.is_numeric_dtype(y)) or y.nunique() <= 10
 
 
 def _split(path: str, target: str):
+    from sklearn.model_selection import train_test_split
+
     df = _load(path).dropna(subset=[target])
     X, y = df.drop(columns=[target]), df[target]
     strat = None
@@ -83,6 +78,27 @@ def profile_dataset(path: str) -> str:
 def train_and_compare(path: str, target: str) -> str:
     """Detect task type, run 5-fold CV on several models, save the best,
     report holdout score. target is the column to predict."""
+    import joblib
+    import numpy as np
+    from sklearn.ensemble import (
+        GradientBoostingClassifier,
+        GradientBoostingRegressor,
+        RandomForestClassifier,
+        RandomForestRegressor,
+    )
+    from sklearn.linear_model import LogisticRegression, Ridge
+    from sklearn.metrics import (
+        accuracy_score,
+        f1_score,
+        mean_absolute_error,
+        r2_score,
+        roc_auc_score,
+        root_mean_squared_error,
+    )
+    from sklearn.model_selection import cross_val_score
+    from sklearn.pipeline import Pipeline
+    from sklearn.tree import DecisionTreeClassifier, DecisionTreeRegressor
+
     X_tr, X_te, y_tr, y_te = _split(path, target)
     clf = _is_classification(y_tr)
     if clf:
@@ -132,8 +148,18 @@ def train_and_compare(path: str, target: str) -> str:
             ),
             "accuracy": round(float(accuracy_score(y_te, pred)), 4),
         }
+        if y_te.nunique() == 2 and hasattr(best, "predict_proba"):
+            try:
+                proba = best.predict_proba(X_te)[:, 1]
+                holdout["roc_auc"] = round(float(roc_auc_score(y_te, proba)), 4)
+            except Exception:
+                pass
     else:
-        holdout = {"r2": round(float(r2_score(y_te, pred)), 4)}
+        holdout = {
+            "r2": round(float(r2_score(y_te, pred)), 4),
+            "mae": round(float(mean_absolute_error(y_te, pred)), 4),
+            "rmse": round(float(root_mean_squared_error(y_te, pred)), 4),
+        }
 
     MODEL_PATH.parent.mkdir(parents=True, exist_ok=True)
     joblib.dump(best, MODEL_PATH)
@@ -153,6 +179,9 @@ def train_and_compare(path: str, target: str) -> str:
 def explain_model(path: str, target: str) -> str:
     """Permutation importance of the saved best model on holdout data.
     Run train_and_compare first."""
+    import joblib
+    from sklearn.inspection import permutation_importance
+
     if not MODEL_PATH.exists():
         return "No saved model. Run train_and_compare first."
     _, X_te, _, y_te = _split(path, target)

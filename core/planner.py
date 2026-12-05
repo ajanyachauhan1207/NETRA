@@ -3,20 +3,38 @@
 import json
 import re
 
-from agents import code, ml, research, security
+from agents import code, data, deploy, ml, research, security, vision
 from agents.eval_agent import ungrounded_numbers, ungrounded_urls
-from core import memory
+from core import knowledge_graph, memory
 from core.llm import ask
-from core.models import TaskState
+from core.neural_router import predict_workflow
+from core.models import (
+    ArtifactReference,
+    PlanResponse,
+    StructuredAgentResult,
+    TaskState,
+    ToolCallRecord,
+)
 
-AGENTS = {"research": research, "code": code, "ml": ml, "security": security}
+AGENTS = {
+    "research": research,
+    "code": code,
+    "data": data,
+    "ml": ml,
+    "vision": vision,
+    "deploy": deploy,
+    "security": security,
+}
 MAX_RETRIES = 1
 
 PLAN_PROMPT = """You are NETRA Core, a planner.
 Split the goal into 1 to 4 ordered steps. Each step uses one agent:
 - research: find and summarize information from the web
 - code: write, run and debug Python code in a workspace
+- data: inspect, clean and analyze datasets or CSVs in the workspace
 - ml: analyze a CSV in the workspace, train and compare models
+- vision: extract text (OCR) or analyze images, screenshots, charts and PDFs
+- deploy: prepare Dockerfiles, env templates, health checks, logs and rollbacks
 - security: scan the project for leaked secrets, risky code and unsafe tool access
 Use the fewest steps needed. Later steps can use earlier results.
 Reply with JSON only, a list like:
@@ -35,8 +53,15 @@ Step results:
 
 
 def make_plan(task: str) -> list[dict]:
-    """Ask the LLM for a plan. Fall back to one research step."""
-    raw = ask(PLAN_PROMPT.format(task=task))
+    """Use the Neural Orchestrator workflow head when confident, else ask the LLM."""
+    try:
+        wf = predict_workflow(task)
+        if wf:
+            print(f"[plan] neural workflow -> {[s['agent'] for s in wf]}")
+            return wf
+    except Exception:
+        pass
+    raw = ask(PLAN_PROMPT.format(task=task), tier="fast")
     match = re.search(r"\[.*\]", raw, re.S)
     try:
         steps = json.loads(match.group(0)) if match else []
@@ -62,13 +87,56 @@ def _check_code(steps) -> list[str]:
     return []
 
 
+def _extract_artifacts(steps) -> list[ArtifactReference]:
+    """Extract referenced output files from tool results."""
+    artifacts: list[ArtifactReference] = []
+    seen: set[str] = set()
+    for s in steps:
+        if s.kind != "tool_result":
+            continue
+        try:
+            payload = json.loads(s.data)
+        except (json.JSONDecodeError, TypeError):
+            continue
+        if not isinstance(payload, dict):
+            continue
+        for key in ("output_file", "dockerfile", "dockerignore", "model_path"):
+            val = payload.get(key)
+            if isinstance(val, str) and val and val not in seen:
+                seen.add(val)
+                artifacts.append(ArtifactReference(path=val, kind=key))
+    return artifacts
+
+
+def _extract_tool_calls(steps) -> list[ToolCallRecord]:
+    """Pair tool_call and tool_result steps into structured records."""
+    records: list[ToolCallRecord] = []
+    pending_args: dict[str, str] = {}
+    for s in steps:
+        if s.kind == "tool_call":
+            pending_args[s.name] = s.data[:300]
+        elif s.kind == "tool_result":
+            is_err = s.data.startswith("Tool error") or (
+                s.data.startswith("exit=") and not s.data.startswith("exit=0")
+            )
+            records.append(
+                ToolCallRecord(
+                    name=s.name,
+                    args=pending_args.pop(s.name, ""),
+                    output_preview=s.data[:300],
+                    is_error=is_err,
+                )
+            )
+    return records
+
+
 def _run_once(name: str, instruction: str):
-    """Run one agent once. Return (answer, evidence, problems)."""
+    """Run one agent once. Return (answer, evidence, problems, res)."""
     module = AGENTS[name]
     try:
         out = module.run(TaskState(task=instruction))
     except Exception as e:
-        return "", "", [f"agent crashed: {e}"]
+        return "", "", [f"agent crashed: {e}"], None
     res = module._agent.last_result
     answer = out["result"]
     evidence = "\n".join(s.data for s in res.steps if s.kind == "tool_result")
@@ -86,7 +154,7 @@ def _run_once(name: str, instruction: str):
             problems.append(f"numbers not found in tool output: {nums}")
         if urls:
             problems.append(f"URLs not found in tool output: {urls}")
-    return answer, evidence, problems
+    return answer, evidence, problems, res
 
 
 def _run_step(name: str, instruction: str) -> dict:
@@ -107,19 +175,35 @@ def _run_step(name: str, instruction: str) -> dict:
         attempts += 1
         if again[0] and (len(again[2]) <= len(best[2]) or not best[0]):
             best = again
-    answer, evidence, problems = best
+    answer, evidence, problems, res = best
+    status = "ok" if not problems else "FLAGGED"
+    structured = StructuredAgentResult(
+        agent=name,  # type: ignore[arg-type]
+        status=status,
+        summary=answer,
+        evidence=[s.data[:500] for s in res.steps if s.kind == "tool_result"]
+        if res
+        else [],
+        artifacts=_extract_artifacts(res.steps) if res else [],
+        warnings=problems,
+        uncertainty="; ".join(problems) if problems else "",
+        tool_calls=_extract_tool_calls(res.steps) if res else [],
+        seconds=res.seconds if res else 0.0,
+        tokens=res.tokens if res else 0,
+    )
     return {
         "answer": answer,
         "evidence": evidence,
         "problems": problems,
         "attempts": attempts,
+        "structured": structured,
     }
 
 
 def run_plan(task: str) -> dict:
     """Plan, run each step with self-checks, then merge into a final answer."""
     plan = make_plan(task)
-    steps, context, all_evidence = [], "", ""
+    steps, structured_steps, context, all_evidence = [], [], "", ""
     for i, step in enumerate(plan, 1):
         instruction = step["instruction"]
         if context:
@@ -138,6 +222,7 @@ def run_plan(task: str) -> dict:
                 "result": r["answer"],
             }
         )
+        structured_steps.append(r["structured"])
         all_evidence += "\n" + r["evidence"]
         body = r["answer"][:3000] or "(no answer produced)"
         context += f"\nStep {i} ({step['agent']}) [{status}]: {body}\n"
@@ -162,11 +247,23 @@ def run_plan(task: str) -> dict:
             memory.add(f"Goal: {task}\n\nResult: {final[:2000]}", "plan_run", "planner")
         except Exception:
             pass
-    return {
-        "task": task,
-        "plan": plan,
-        "steps": steps,
-        "final": final,
-        "final_problems": final_problems,
-        "all_ok": all_ok,
-    }
+        try:
+            goal_node = f"goal:{task[:80]}"
+            for s in structured_steps:
+                agent_node = f"agent:{s.agent}"
+                knowledge_graph.add_edge(goal_node, "used_agent", agent_node)
+                for art in s.artifacts:
+                    knowledge_graph.add_edge(
+                        agent_node, "produced", f"artifact:{art.path}"
+                    )
+        except Exception:
+            pass
+    return PlanResponse(
+        task=task,
+        plan=plan,
+        steps=steps,
+        structured_steps=structured_steps,
+        final=final,
+        final_problems=final_problems,
+        all_ok=all_ok,
+    ).model_dump()

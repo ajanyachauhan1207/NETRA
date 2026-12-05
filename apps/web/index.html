@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NETRA — Autonomous Intelligence Ecosystem</title>
+  <style>
+    :root {
+      --bg: #0b1020;
+      --panel: #121932;
+      --panel-2: #192244;
+      --border: #26325b;
+      --text: #e8eefc;
+      --muted: #93a3c8;
+      --accent: #5b8cff;
+      --ok: #2ecc71;
+      --warn: #f5a623;
+      --err: #ff5c7a;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 24px 18px 48px; }
+    header {
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+      gap: 12px; border-bottom: 1px solid var(--border); padding-bottom: 16px; margin-bottom: 20px;
+    }
+    h1 { margin: 0; font-size: 1.5rem; letter-spacing: 0.04em; }
+    .sub { color: var(--muted); font-size: 0.88rem; }
+    .roster { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 18px; }
+    .pill {
+      background: var(--panel-2); border: 1px solid var(--border); border-radius: 999px;
+      padding: 4px 10px; font-size: 0.78rem; color: var(--muted);
+    }
+    .pill strong { color: var(--text); }
+    .grid { display: grid; grid-template-columns: 2fr 1fr; gap: 16px; }
+    @media (max-width: 860px) { .grid { grid-template-columns: 1fr; } }
+    .card {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+      padding: 16px; margin-bottom: 16px;
+    }
+    .card h2 { margin: 0 0 12px; font-size: 1rem; color: var(--text); }
+    .tabs { display: flex; gap: 8px; margin-bottom: 12px; }
+    .tab {
+      background: var(--panel-2); color: var(--muted); border: 1px solid var(--border);
+      border-radius: 6px; padding: 6px 12px; cursor: pointer; font-size: 0.85rem;
+    }
+    .tab.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+    textarea {
+      width: 100%; min-height: 92px; background: var(--bg); color: var(--text);
+      border: 1px solid var(--border); border-radius: 8px; padding: 10px;
+      font-family: inherit; font-size: 0.92rem; resize: vertical;
+    }
+    .row {
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+      gap: 10px; margin-top: 10px;
+    }
+    button.primary {
+      background: var(--accent); color: #fff; border: none; border-radius: 7px;
+      padding: 9px 16px; font-weight: 600; cursor: pointer;
+    }
+    button.primary:disabled { opacity: 0.55; cursor: wait; }
+    button.sm {
+      background: var(--panel-2); color: var(--text); border: 1px solid var(--border);
+      border-radius: 6px; padding: 4px 10px; font-size: 0.78rem; cursor: pointer;
+    }
+    button.ok { border-color: var(--ok); color: var(--ok); }
+    button.err { border-color: var(--err); color: var(--err); }
+    .metrics { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+    .metric {
+      background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px;
+      padding: 10px; text-align: center;
+    }
+    .metric .val { font-size: 1.15rem; font-weight: 700; }
+    .metric .lbl { font-size: 0.75rem; color: var(--muted); }
+    .step {
+      background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px;
+      padding: 12px; margin-top: 10px;
+    }
+    .badge {
+      display: inline-block; font-size: 0.72rem; font-weight: 600; padding: 2px 7px;
+      border-radius: 4px; background: #22305c; color: #9fc0ff; text-transform: uppercase;
+    }
+    .badge.ok { background: rgba(46, 204, 113, 0.16); color: var(--ok); }
+    .badge.warn { background: rgba(245, 166, 35, 0.16); color: var(--warn); }
+    pre {
+      white-space: pre-wrap; word-break: break-word; background: var(--bg);
+      border: 1px solid var(--border); border-radius: 6px; padding: 10px;
+      font-size: 0.84rem; margin: 8px 0 0;
+    }
+    .muted { color: var(--muted); font-size: 0.84rem; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>NETRA Control Center</h1>
+        <div class="sub">Neural Engine for Thinking, Research &amp; Autonomy</div>
+      </div>
+      <div id="health" class="pill">Checking API...</div>
+    </header>
+
+    <div class="roster">
+      <span class="pill"><strong>Research</strong> Web &amp; memory</span>
+      <span class="pill"><strong>Code</strong> Write &amp; test</span>
+      <span class="pill"><strong>Data</strong> Inspect &amp; clean</span>
+      <span class="pill"><strong>ML</strong> Train &amp; explain</span>
+      <span class="pill"><strong>Vision</strong> OCR &amp; images</span>
+      <span class="pill"><strong>Deploy</strong> Docker &amp; health</span>
+      <span class="pill"><strong>Security</strong> Secrets &amp; audit</span>
+      <span class="pill"><strong>Eval</strong> Grounding checks</span>
+    </div>
+
+    <div class="grid">
+      <div>
+        <div class="card">
+          <div class="tabs">
+            <button id="tabTask" class="tab active" onclick="setMode('task')">Single Task (/task)</button>
+            <button id="tabPlan" class="tab" onclick="setMode('plan')">Multi-Step Plan (/plan)</button>
+          </div>
+          <textarea id="prompt" placeholder="Ask NETRA to research, code, inspect a CSV, train ML models, analyze an image, prepare Docker, or audit security..."></textarea>
+          <div class="row">
+            <label id="approvalWrap" class="muted">
+              <input type="checkbox" id="reqApproval" /> Always require approval (unchecked = Neural Risk auto-gate)
+            </label>
+            <div style="display:flex; gap:8px;">
+              <button class="sm" onclick="submitBackground()">Run in Background</button>
+              <button id="runBtn" class="primary" onclick="submitWork()">Run</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="outputCard" class="card" style="display:none;">
+          <h2 id="outputTitle">Result</h2>
+          <div id="outputBody"></div>
+        </div>
+      </div>
+
+      <div>
+        <div class="card">
+          <h2>Platform Metrics</h2>
+          <div class="metrics">
+            <div class="metric"><div id="mRuns" class="val">0</div><div class="lbl">Runs</div></div>
+            <div class="metric"><div id="mTokens" class="val">0</div><div class="lbl">Tokens</div></div>
+            <div class="metric"><div id="mSec" class="val">0s</div><div class="lbl">Avg Time</div></div>
+            <div class="metric"><div id="mErr" class="val">0</div><div class="lbl">Tool Errs</div></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="row" style="margin-top:0; margin-bottom:10px;">
+            <h2 style="margin:0;">Approval Checkpoints</h2>
+            <button class="sm" onclick="loadApprovals()">Refresh</button>
+          </div>
+          <div id="approvalsList" class="muted">No pending approvals.</div>
+        </div>
+
+        <div class="card">
+          <div class="row" style="margin-top:0; margin-bottom:10px;">
+            <h2 style="margin:0;">Background Jobs</h2>
+            <button class="sm" onclick="loadJobs()">Refresh</button>
+          </div>
+          <div id="jobsList" class="muted">No background jobs yet.</div>
+        </div>
+
+        <div class="card">
+          <div class="row" style="margin-top:0; margin-bottom:10px;">
+            <h2 style="margin:0;">Shared Intelligence</h2>
+            <button class="sm" onclick="refreshIntel()">Refresh</button>
+          </div>
+          <div id="intelStats" class="muted" style="margin-bottom:8px;">Loading...</div>
+          <div class="row" style="margin-top:0; margin-bottom:8px;">
+            <span id="brainStats" class="muted">Brain: checking...</span>
+            <button class="sm" onclick="retrainBrain()">Retrain Brain</button>
+          </div>
+          <div class="row" style="margin-top:0; gap:6px;">
+            <input id="memQuery" type="text" placeholder="Search memory..." style="flex:1; background:var(--bg); color:var(--text); border:1px solid var(--border); border-radius:6px; padding:6px 8px; font-size:0.84rem;" />
+            <button class="sm" onclick="searchMem()">Search</button>
+          </div>
+          <div id="memHits" class="muted" style="margin-top:8px;"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let mode = "task";
+    function setMode(m) {
+      mode = m;
+      document.getElementById("tabTask").classList.toggle("active", m === "task");
+      document.getElementById("tabPlan").classList.toggle("active", m === "plan");
+      document.getElementById("approvalWrap").style.display = m === "task" ? "inline-flex" : "none";
+    }
+
+    async function refreshStatus() {
+      try {
+        const h = await fetch("/health").then(r => r.json());
+        document.getElementById("health").innerHTML = `API: <strong style="color:var(--ok)">${h.status}</strong>`;
+      } catch {
+        document.getElementById("health").innerHTML = `API: <strong style="color:var(--err)">offline</strong>`;
+      }
+      try {
+        const m = await fetch("/metrics").then(r => r.json());
+        document.getElementById("mRuns").textContent = m.total_runs;
+        document.getElementById("mTokens").textContent = m.total_tokens.toLocaleString();
+        document.getElementById("mSec").textContent = m.avg_seconds + "s";
+        document.getElementById("mErr").textContent = m.total_tool_errors;
+      } catch {}
+    }
+
+    async function loadApprovals() {
+      const box = document.getElementById("approvalsList");
+      try {
+        const list = await fetch("/approvals?status=pending").then(r => r.json());
+        if (!list.length) {
+          box.innerHTML = `<span class="muted">No pending approvals.</span>`;
+          return;
+        }
+        box.innerHTML = list.map(a => `
+          <div class="step">
+            <div><span class="badge warn">${a.agent}</span> <strong>${a.tool}</strong></div>
+            <div class="muted" style="margin:4px 0;">${a.reason}</div>
+            <div class="row" style="margin-top:6px;">
+              <button class="sm ok" onclick="decide('${a.approval_id}', true)">Approve</button>
+              <button class="sm err" onclick="decide('${a.approval_id}', false)">Deny</button>
+            </div>
+          </div>
+        `).join("");
+      } catch {
+        box.textContent = "Failed to load approvals.";
+      }
+    }
+
+    async function decide(id, approved) {
+      await fetch(`/approvals/${id}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ approved })
+      });
+      await loadApprovals();
+    }
+
+    async function submitWork() {
+      const task = document.getElementById("prompt").value.trim();
+      if (!task) return;
+      const btn = document.getElementById("runBtn");
+      btn.disabled = true;
+      btn.textContent = "Running...";
+      const card = document.getElementById("outputCard");
+      const body = document.getElementById("outputBody");
+      card.style.display = "block";
+      body.innerHTML = `<div class="muted">Executing via NETRA Core...</div>`;
+
+      try {
+        if (mode === "task") {
+          const require_approval = document.getElementById("reqApproval").checked ? true : null;
+          const res = await fetch("/task", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ task, require_approval })
+          }).then(r => r.json());
+          document.getElementById("outputTitle").textContent = `Task Result (${res.agent})`;
+          const cls = res.status === "awaiting_approval" ? "warn" : "ok";
+          body.innerHTML = `
+            <span class="badge">${res.agent}</span>
+            <span class="badge ${cls}">${res.status}</span>
+            <pre>${escapeHtml(res.result)}</pre>
+          `;
+        } else {
+          const res = await fetch("/plan", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ task })
+          }).then(r => r.json());
+          document.getElementById("outputTitle").textContent = `Plan Result (${res.steps.length} steps)`;
+          const stepsHtml = (res.structured_steps || []).map((s, i) => `
+            <div class="step">
+              <div>
+                <span class="badge">${s.agent}</span>
+                <span class="badge ${s.status === 'ok' ? 'ok' : 'warn'}">${s.status}</span>
+                <span class="muted">Step ${i + 1} • ${s.seconds.toFixed(1)}s • ${s.tokens} tok</span>
+              </div>
+              <pre>${escapeHtml(s.summary)}</pre>
+            </div>
+          `).join("");
+          body.innerHTML = `<pre>${escapeHtml(res.final)}</pre>${stepsHtml}`;
+        }
+      } catch (e) {
+        body.innerHTML = `<pre>Request failed: ${e}</pre>`;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Run";
+        refreshStatus();
+        loadApprovals();
+      }
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, c => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      }[c]));
+    }
+
+    refreshStatus();
+    loadApprovals();
+    refreshIntel();
+    loadJobs();
+
+    async function submitBackground() {
+      const task = document.getElementById("prompt").value.trim();
+      if (!task) return;
+      const require_approval = document.getElementById("reqApproval").checked;
+      await fetch("/jobs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ task, mode, require_approval })
+      });
+      await loadJobs();
+    }
+
+    async function loadJobs() {
+      const box = document.getElementById("jobsList");
+      try {
+        const list = await fetch("/jobs").then(r => r.json());
+        if (!list.length) {
+          box.innerHTML = `<span class="muted">No background jobs yet.</span>`;
+          return;
+        }
+        box.innerHTML = list.slice(0, 6).map(j => {
+          const cls = j.status === "completed" ? "ok" : "warn";
+          const cancelBtn = (j.status === "queued" || j.status === "running")
+            ? `<button class="sm err" onclick="cancelJob('${j.job_id}')">Cancel</button>`
+            : "";
+          return `
+            <div class="step">
+              <div class="row" style="margin-top:0;">
+                <div><span class="badge">${j.mode}</span> <span class="badge ${cls}">${j.status}</span></div>
+                ${cancelBtn}
+              </div>
+              <div class="muted" style="margin-top:4px;">${escapeHtml(j.task.slice(0, 80))}</div>
+            </div>
+          `;
+        }).join("");
+      } catch {
+        box.textContent = "Failed to load jobs.";
+      }
+    }
+
+    async function cancelJob(id) {
+      await fetch(`/jobs/${id}/cancel`, { method: "POST" });
+      await loadJobs();
+    }
+
+    async function refreshIntel() {
+      const el = document.getElementById("intelStats");
+      const br = document.getElementById("brainStats");
+      try {
+        const [mem, gr, rb] = await Promise.all([
+          fetch("/memory/stats").then(r => r.json()),
+          fetch("/graph").then(r => r.json()),
+          fetch("/router/status").then(r => r.json())
+        ]);
+        el.innerHTML = `Memory: <strong>${mem.total_chunks}</strong> chunks &bull; Graph: <strong>${gr.nodes}</strong> nodes, <strong>${gr.edges}</strong> edges`;
+        br.innerHTML = rb.trained
+          ? `Brain: <strong style="color:var(--ok)">trained</strong> (${rb.samples} samples, ${(rb.cv_accuracy * 100).toFixed(0)}% CV)`
+          : `Brain: <strong>untrained</strong>`;
+      } catch {
+        el.textContent = "Shared intelligence unavailable.";
+      }
+    }
+
+    async function retrainBrain() {
+      const br = document.getElementById("brainStats");
+      br.textContent = "Brain: training...";
+      await fetch("/router/train", { method: "POST" });
+      await refreshIntel();
+    }
+
+    async function searchMem() {
+      const q = document.getElementById("memQuery").value.trim();
+      const box = document.getElementById("memHits");
+      if (!q) { box.innerHTML = ""; return; }
+      try {
+        const res = await fetch(`/memory/search?q=${encodeURIComponent(q)}`).then(r => r.json());
+        if (!res.hits.length) {
+          box.innerHTML = `<span class="muted">No matches.</span>`;
+          return;
+        }
+        box.innerHTML = res.hits.map(h => `
+          <div class="step">
+            <div><span class="badge">${escapeHtml(h.kind)}</span> <span class="muted">${escapeHtml(h.source)} (${h.score})</span></div>
+            <div style="font-size:0.82rem; margin-top:4px;">${escapeHtml(h.text.slice(0, 220))}</div>
+          </div>
+        `).join("");
+      } catch {
+        box.textContent = "Search failed.";
+      }
+    }
+  </script>
+</body>
+</html>

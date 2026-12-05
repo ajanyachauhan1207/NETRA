@@ -149,10 +149,16 @@ def ingest_folder(folder: str = "docs") -> str:
     )
 
 
-def stats() -> str:
+def stats_dict() -> dict[str, int]:
+    """Return chunk counts grouped by memory kind."""
     with closing(_conn()) as con:
         rows = con.execute("SELECT kind, COUNT(*) FROM chunks GROUP BY kind").fetchall()
-    return ", ".join(f"{k}: {n}" for k, n in rows) or "Memory is empty."
+    return {k: int(n) for k, n in rows}
+
+
+def stats() -> str:
+    counts = stats_dict()
+    return ", ".join(f"{k}: {n}" for k, n in counts.items()) or "Memory is empty."
 
 
 def _cli(argv: list[str]) -> None:
