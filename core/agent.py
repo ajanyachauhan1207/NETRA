@@ -1,11 +1,22 @@
-"""Base agent: plan, call tools, observe, repeat."""
+"""Base agent: plan, call tools, observe, repeat. Every run is logged."""
 
 import time
 from dataclasses import dataclass, field
 from typing import Callable
 
 from google.genai import types
+
 from core.llm import generate
+from core.trace import log_run
+
+_ERROR_PREFIXES = (
+    "Tool error",
+    "Unknown tool",
+    "Search error",
+    "Search failed",
+    "Fetch error",
+    "Error:",
+)
 
 
 @dataclass
@@ -20,6 +31,14 @@ class AgentResult:
     answer: str
     steps: list[Step] = field(default_factory=list)
     seconds: float = 0.0
+    tokens: int = 0
+    tool_errors: int = 0
+
+
+def _is_error(out: str) -> bool:
+    if out.startswith(_ERROR_PREFIXES):
+        return True
+    return out.startswith("exit=") and not out.startswith("exit=0")
 
 
 class BaseAgent:
@@ -38,9 +57,21 @@ class BaseAgent:
         except Exception as e:
             return f"Tool error: {e}"
 
+    def _finish(self, task, answer, steps, start, tokens, errors):
+        result = AgentResult(
+            answer=answer,
+            steps=steps,
+            seconds=time.time() - start,
+            tokens=tokens,
+            tool_errors=errors,
+        )
+        log_run(self.name, task, result)
+        return result
+
     def run(self, task: str) -> AgentResult:
         start = time.time()
         steps: list[Step] = []
+        tokens = errors = 0
         config = types.GenerateContentConfig(
             system_instruction=self.system_prompt,
             tools=list(self.tools.values()) or None,
@@ -52,11 +83,13 @@ class BaseAgent:
 
         for _ in range(self.max_steps):
             resp = generate(contents, config)
+            usage = getattr(resp, "usage_metadata", None)
+            tokens += int(getattr(usage, "total_token_count", 0) or 0)
             calls = resp.function_calls
             if not calls:
                 text = resp.text or ""
                 steps.append(Step("final", self.name, text))
-                return AgentResult(text, steps, time.time() - start)
+                return self._finish(task, text, steps, start, tokens, errors)
 
             contents.append(resp.candidates[0].content)
             parts = []
@@ -64,6 +97,7 @@ class BaseAgent:
                 args = dict(call.args or {})
                 steps.append(Step("tool_call", call.name, str(args)))
                 out = self._call_tool(call.name, args)
+                errors += _is_error(out)
                 steps.append(Step("tool_result", call.name, out[:300]))
                 parts.append(
                     types.Part.from_function_response(
@@ -72,4 +106,6 @@ class BaseAgent:
                 )
             contents.append(types.Content(role="user", parts=parts))
 
-        return AgentResult("Stopped: max steps reached.", steps, time.time() - start)
+        return self._finish(
+            task, "Stopped: max steps reached.", steps, start, tokens, errors
+        )
