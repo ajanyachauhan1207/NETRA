@@ -5,6 +5,7 @@ import re
 
 from agents import code, ml, research, security
 from agents.eval_agent import ungrounded_numbers, ungrounded_urls
+from core import memory
 from core.llm import ask
 from core.models import TaskState
 
@@ -155,11 +156,17 @@ def run_plan(task: str) -> dict:
             final_problems.append(f"numbers not found in tool output: {nums}")
         if urls:
             final_problems.append(f"URLs not found in tool output: {urls}")
+    all_ok = not final_problems and all(s["status"] == "ok" for s in steps)
+    if all_ok:
+        try:
+            memory.add(f"Goal: {task}\n\nResult: {final[:2000]}", "plan_run", "planner")
+        except Exception:
+            pass
     return {
         "task": task,
         "plan": plan,
         "steps": steps,
         "final": final,
         "final_problems": final_problems,
-        "all_ok": not final_problems and all(s["status"] == "ok" for s in steps),
+        "all_ok": all_ok,
     }
