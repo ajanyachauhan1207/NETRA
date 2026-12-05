@@ -1,4 +1,4 @@
-"""Base agent: plan, call tools, observe, repeat. Every run is logged."""
+﻿"""Base agent: plan, call tools, observe, repeat. Every run is logged."""
 
 import time
 from dataclasses import dataclass, field
@@ -48,6 +48,7 @@ class BaseAgent:
 
     def __init__(self, tools: list[Callable] | None = None):
         self.tools = {t.__name__: t for t in (tools or [])}
+        self.last_result = None
 
     def _call_tool(self, name: str, args: dict) -> str:
         if name not in self.tools:
@@ -65,6 +66,7 @@ class BaseAgent:
             tokens=tokens,
             tool_errors=errors,
         )
+        self.last_result = result
         log_run(self.name, task, result)
         return result
 
@@ -98,7 +100,7 @@ class BaseAgent:
                 steps.append(Step("tool_call", call.name, str(args)))
                 out = self._call_tool(call.name, args)
                 errors += _is_error(out)
-                steps.append(Step("tool_result", call.name, out[:300]))
+                steps.append(Step("tool_result", call.name, out[:12000]))
                 parts.append(
                     types.Part.from_function_response(
                         name=call.name, response={"result": out}

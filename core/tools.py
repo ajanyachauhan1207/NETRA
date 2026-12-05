@@ -4,6 +4,7 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+import time
 
 import httpx
 from ddgs import DDGS
@@ -35,12 +36,19 @@ def web_search(query: str) -> str:
 
 
 def fetch_page(url: str) -> str:
-    """Fetch a web page and return its plain text (first 6000 chars)."""
+    """Fetch a web page and return its main plain text (first 8000 chars)."""
+    headers = {"User-Agent": "NETRA-Research/0.1 (student project)"}
     try:
-        r = httpx.get(url, timeout=15, follow_redirects=True)
-        text = re.sub(r"<(script|style).*?</\1>", " ", r.text, flags=re.S)
-        text = re.sub(r"<[^>]+>", " ", text)
-        return re.sub(r"\s+", " ", text)[:6000]
+        r = httpx.get(url, headers=headers, timeout=15, follow_redirects=True)
+        r.raise_for_status()
+        html = re.sub(
+            r"<(script|style|nav|header|footer|aside|noscript)\b.*?</\1>",
+            " ",
+            r.text,
+            flags=re.S | re.I,
+        )
+        text = re.sub(r"<[^>]+>", " ", html)
+        return re.sub(r"\s+", " ", text).strip()[:8000]
     except Exception as e:
         return f"Fetch error: {e}"
 

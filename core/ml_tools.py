@@ -52,7 +52,12 @@ def _is_classification(y: pd.Series) -> bool:
 def _split(path: str, target: str):
     df = _load(path).dropna(subset=[target])
     X, y = df.drop(columns=[target]), df[target]
-    return train_test_split(X, y, test_size=0.2, random_state=42)
+    strat = None
+    if _is_classification(y) and y.value_counts().min() >= 2:
+        strat = y
+    return train_test_split(
+        X, y, test_size=0.2, random_state=42, stratify=strat
+    )
 
 
 def profile_dataset(path: str) -> str:
@@ -138,6 +143,7 @@ def train_and_compare(path: str, target: str) -> str:
             "metric_cv": scoring,
             "results": results,
             "best_model": best_name,
+            "validation": {"cv_folds": 5, "holdout_fraction": 0.2, "random_state": 42, "n_train": int(len(X_tr)), "n_test": int(len(X_te))},
             "holdout": holdout,
             "saved_to": "models/best_model.joblib",
         }
