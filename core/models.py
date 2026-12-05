@@ -5,7 +5,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 # Agents wired into the skeleton. Core is meant to grow to eight.
-AgentName = Literal["research", "code"]
+AgentName = Literal["research", "code", "ml"]
 
 
 class TaskRequest(BaseModel):

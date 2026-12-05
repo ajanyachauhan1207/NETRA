@@ -15,6 +15,7 @@ from sklearn.ensemble import (
 from sklearn.impute import SimpleImputer
 from sklearn.inspection import permutation_importance
 from sklearn.linear_model import LogisticRegression, Ridge
+from sklearn.metrics import accuracy_score, f1_score, r2_score
 from sklearn.model_selection import cross_val_score, train_test_split
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
@@ -55,7 +56,8 @@ def _split(path: str, target: str):
 
 
 def profile_dataset(path: str) -> str:
-    """Profile a CSV in workspace: shape, types, missing, duplicates, stats."""
+    """Profile a CSV in workspace: shape, types, missing, duplicates,
+    value counts for low-cardinality columns, numeric stats."""
     df = _load(path)
     missing = df.isna().sum()
     info = {
@@ -63,8 +65,10 @@ def profile_dataset(path: str) -> str:
         "columns": {c: str(t) for c, t in df.dtypes.items()},
         "missing": missing[missing > 0].to_dict(),
         "duplicates": int(df.duplicated().sum()),
-        "low_cardinality": {
-            c: int(df[c].nunique()) for c in df.columns if df[c].nunique() <= 10
+        "value_counts": {
+            c: {str(k): int(v) for k, v in df[c].value_counts().items()}
+            for c in df.columns
+            if df[c].nunique() <= 10
         },
         "numeric_summary": df.describe().round(3).to_dict(),
     }
@@ -115,7 +119,17 @@ def train_and_compare(path: str, target: str) -> str:
         [("pre", _preprocessor(X_tr)), ("model", models[best_name])]
     )
     best.fit(X_tr, y_tr)
-    holdout = float(best.score(X_te, y_te))
+    pred = best.predict(X_te)
+    if clf:
+        holdout = {
+            "f1_weighted": round(
+                float(f1_score(y_te, pred, average="weighted")), 4
+            ),
+            "accuracy": round(float(accuracy_score(y_te, pred)), 4),
+        }
+    else:
+        holdout = {"r2": round(float(r2_score(y_te, pred)), 4)}
+
     MODEL_PATH.parent.mkdir(parents=True, exist_ok=True)
     joblib.dump(best, MODEL_PATH)
     return json.dumps(
@@ -124,7 +138,7 @@ def train_and_compare(path: str, target: str) -> str:
             "metric_cv": scoring,
             "results": results,
             "best_model": best_name,
-            "holdout_score": round(holdout, 4),
+            "holdout": holdout,
             "saved_to": "models/best_model.joblib",
         }
     )

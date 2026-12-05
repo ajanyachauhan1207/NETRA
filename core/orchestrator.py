@@ -1,12 +1,34 @@
-"""LangGraph orchestrator. Routes each task to one agent."""
+﻿"""LangGraph orchestrator. Routes each task to one agent."""
 
 from langgraph.graph import END, START, StateGraph
 
 from agents.code import run as run_code
+from agents.ml import run as run_ml
 from agents.research import run as run_research
+from core.llm import ask
 from core.models import AgentName, TaskResponse, TaskState
 
-# Words that send a task to the code agent. Everything else goes to research.
+_VALID: tuple[str, ...] = ("research", "code", "ml")
+
+_ROUTER_PROMPT = (
+    "Route the task to exactly one agent.\n"
+    "research: find, explain, compare or summarize information.\n"
+    "code: write, run, debug or refactor software.\n"
+    "ml: analyze a dataset or CSV, train, compare or explain ML models.\n"
+    "Reply with one word only: research, code, or ml.\n\n"
+    "Task: {task}"
+)
+
+# Fallback when the LLM router fails.
+_ML_HINTS: tuple[str, ...] = (
+    "csv",
+    "dataset",
+    "train",
+    "predict",
+    "classif",
+    "regress",
+    "model",
+)
 _CODE_HINTS: tuple[str, ...] = (
     "code",
     "implement",
@@ -17,12 +39,24 @@ _CODE_HINTS: tuple[str, ...] = (
 )
 
 
-def choose_agent(state: TaskState) -> AgentName:
-    """Pick the next node from the task text."""
-    text = state.task.lower()
-    if any(hint in text for hint in _CODE_HINTS):
+def _keyword_route(text: str) -> str:
+    if any(h in text for h in _ML_HINTS):
+        return "ml"
+    if any(h in text for h in _CODE_HINTS):
         return "code"
     return "research"
+
+
+def choose_agent(state: TaskState) -> AgentName:
+    """Ask the LLM to route. Fall back to keywords on any failure."""
+    answer = ask(_ROUTER_PROMPT.format(task=state.task))
+    answer = answer.strip().lower().strip(".'\"` \n")
+    if answer in _VALID:
+        print(f"[router] llm -> {answer}")
+        return answer  # type: ignore[return-value]
+    fallback = _keyword_route(state.task.lower())
+    print(f"[router] keyword fallback -> {fallback}")
+    return fallback  # type: ignore[return-value]
 
 
 def build_graph():
@@ -30,13 +64,15 @@ def build_graph():
     graph = StateGraph(TaskState)
     graph.add_node("research", run_research)
     graph.add_node("code", run_code)
+    graph.add_node("ml", run_ml)
     graph.add_conditional_edges(
         START,
         choose_agent,
-        {"research": "research", "code": "code"},
+        {"research": "research", "code": "code", "ml": "ml"},
     )
     graph.add_edge("research", END)
     graph.add_edge("code", END)
+    graph.add_edge("ml", END)
     return graph.compile()
 
 
