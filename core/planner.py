@@ -3,12 +3,12 @@
 import json
 import re
 
-from agents import code, ml, research
+from agents import code, ml, research, security
 from agents.eval_agent import ungrounded_numbers, ungrounded_urls
 from core.llm import ask
 from core.models import TaskState
 
-AGENTS = {"research": research, "code": code, "ml": ml}
+AGENTS = {"research": research, "code": code, "ml": ml, "security": security}
 MAX_RETRIES = 1
 
 PLAN_PROMPT = """You are NETRA Core, a planner.
@@ -16,6 +16,7 @@ Split the goal into 1 to 4 ordered steps. Each step uses one agent:
 - research: find and summarize information from the web
 - code: write, run and debug Python code in a workspace
 - ml: analyze a CSV in the workspace, train and compare models
+- security: scan the project for leaked secrets, risky code and unsafe tool access
 Use the fewest steps needed. Later steps can use earlier results.
 Reply with JSON only, a list like:
 [{{"agent": "research", "instruction": "..."}}]

@@ -5,21 +5,29 @@ from langgraph.graph import END, START, StateGraph
 from agents.code import run as run_code
 from agents.ml import run as run_ml
 from agents.research import run as run_research
+from agents.security import run as run_security
 from core.llm import ask
 from core.models import AgentName, TaskResponse, TaskState
 
-_VALID: tuple[str, ...] = ("research", "code", "ml")
+_VALID: tuple[str, ...] = ("research", "code", "ml", "security")
 
 _ROUTER_PROMPT = (
     "Route the task to exactly one agent.\n"
     "research: find, explain, compare or summarize information.\n"
     "code: write, run, debug or refactor software.\n"
     "ml: analyze a dataset or CSV, train, compare or explain ML models.\n"
-    "Reply with one word only: research, code, or ml.\n\n"
+    "security: scan the project for leaked secrets, risky code or unsafe tool access.\n"
+    "Reply with one word only: research, code, ml, or security.\n\n"
     "Task: {task}"
 )
 
 # Fallback when the LLM router fails.
+_SECURITY_HINTS: tuple[str, ...] = (
+    "security",
+    "vulnerab",
+    "secret",
+    "audit",
+)
 _ML_HINTS: tuple[str, ...] = (
     "csv",
     "dataset",
@@ -40,6 +48,8 @@ _CODE_HINTS: tuple[str, ...] = (
 
 
 def _keyword_route(text: str) -> str:
+    if any(h in text for h in _SECURITY_HINTS):
+        return "security"
     if any(h in text for h in _ML_HINTS):
         return "ml"
     if any(h in text for h in _CODE_HINTS):
@@ -65,14 +75,16 @@ def build_graph():
     graph.add_node("research", run_research)
     graph.add_node("code", run_code)
     graph.add_node("ml", run_ml)
+    graph.add_node("security", run_security)
     graph.add_conditional_edges(
         START,
         choose_agent,
-        {"research": "research", "code": "code", "ml": "ml"},
+        {"research": "research", "code": "code", "ml": "ml", "security": "security"},
     )
     graph.add_edge("research", END)
     graph.add_edge("code", END)
     graph.add_edge("ml", END)
+    graph.add_edge("security", END)
     return graph.compile()
 
 
