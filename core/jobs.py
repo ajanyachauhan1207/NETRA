@@ -1,17 +1,18 @@
-"""Bounded background job queue with SQLite persistence and cancellation."""
+"""Bounded background job queue with SQLite/PostgreSQL persistence and cancellation."""
 
 import json
-import sqlite3
 import threading
 import uuid
 from concurrent.futures import Future, ThreadPoolExecutor
-from contextlib import closing
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
+from core.db import connect
 from core.orchestrator import run_task
 from core.planner import run_plan
+from core.trace import progress_listener
 
 DB_PATH = Path("memory") / "netra.db"
 _EXECUTOR = ThreadPoolExecutor(max_workers=2, thread_name_prefix="netra-job")
@@ -29,6 +30,7 @@ class JobRecord:
     finished_at: str = ""
     result: dict | None = None
     error: str = ""
+    events: list[dict] = field(default_factory=list, repr=False)
     cancel_event: threading.Event = field(default_factory=threading.Event, repr=False)
     future: Future | None = field(default=None, repr=False)
 
@@ -41,30 +43,35 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def _conn() -> sqlite3.Connection:
-    DB_PATH.parent.mkdir(exist_ok=True)
-    con = sqlite3.connect(DB_PATH)
-    con.execute(
-        """CREATE TABLE IF NOT EXISTS jobs (
-            job_id TEXT PRIMARY KEY,
-            mode TEXT NOT NULL,
-            task TEXT NOT NULL,
-            status TEXT NOT NULL,
-            created_at TEXT NOT NULL,
-            finished_at TEXT NOT NULL,
-            result_json TEXT,
-            error TEXT NOT NULL
-        )"""
-    )
-    return con
+@contextmanager
+def _conn():
+    with connect(DB_PATH) as db:
+        db.execute(
+            """CREATE TABLE IF NOT EXISTS jobs (
+                job_id TEXT PRIMARY KEY,
+                mode TEXT NOT NULL,
+                task TEXT NOT NULL,
+                status TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                finished_at TEXT NOT NULL,
+                result_json TEXT,
+                error TEXT NOT NULL
+            )"""
+        )
+        yield db
 
 
 def _save(rec: JobRecord) -> None:
-    with closing(_conn()) as con, con:
+    with _conn() as con:
         con.execute(
-            """INSERT OR REPLACE INTO jobs
+            """INSERT INTO jobs
             (job_id, mode, task, status, created_at, finished_at, result_json, error)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT (job_id) DO UPDATE SET
+                status = EXCLUDED.status,
+                finished_at = EXCLUDED.finished_at,
+                result_json = EXCLUDED.result_json,
+                error = EXCLUDED.error""",
             (
                 rec.job_id,
                 rec.mode,
@@ -99,11 +106,16 @@ def _execute(rec: JobRecord, require_approval: bool) -> None:
         return
     rec.status = "running"
     _save(rec)
+    def _on_event(kind: str, data: dict) -> None:
+        with _LOCK:
+            rec.events.append({"kind": kind, "time": _now(), **data})
+
     try:
-        if rec.mode == "task":
-            out = run_task(rec.task, require_approval=require_approval).model_dump()
-        else:
-            out = run_plan(rec.task)
+        with progress_listener(_on_event):
+            if rec.mode == "task":
+                out = run_task(rec.task, require_approval=require_approval).model_dump()
+            else:
+                out = run_plan(rec.task)
         if rec.cancel_event.is_set():
             rec.status = "cancelled"
         else:
@@ -134,7 +146,7 @@ def get_job(job_id: str) -> JobRecord | None:
     with _LOCK:
         if job_id in _ACTIVE:
             return _ACTIVE[job_id]
-    with closing(_conn()) as con:
+    with _conn() as con:
         row = con.execute(
             "SELECT * FROM jobs WHERE job_id = ?", (job_id,)
         ).fetchone()
@@ -142,7 +154,7 @@ def get_job(job_id: str) -> JobRecord | None:
 
 
 def list_jobs(limit: int = 20) -> list[JobRecord]:
-    with closing(_conn()) as con:
+    with _conn() as con:
         rows = con.execute(
             "SELECT * FROM jobs ORDER BY created_at ASC"
         ).fetchall()
@@ -172,5 +184,5 @@ def clear_jobs() -> None:
     """Delete all stored jobs (for tests)."""
     with _LOCK:
         _ACTIVE.clear()
-    with closing(_conn()) as con, con:
+    with _conn() as con:
         con.execute("DELETE FROM jobs")

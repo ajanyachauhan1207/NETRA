@@ -55,6 +55,62 @@ def main() -> None:
     results.append(("structured step has artifact", s0.artifacts[0].path == "a_cleaned.csv"))
     results.append(("structured step has tokens", s0.tokens == 42))
 
+    # Parallel stage execution + artifact handoff to downstream stage
+    stages = planner._group_stages([
+        {"agent": "research", "instruction": "r", "parallel_group": 1},
+        {"agent": "data", "instruction": "d", "parallel_group": 1},
+        {"agent": "ml", "instruction": "m", "parallel_group": 2},
+    ])
+    results.append(("groups parallel_group=1 together", len(stages) == 2 and len(stages[0]) == 2))
+
+    seen_ml_inst = []
+    res_data = AgentResult(
+        answer="Cleaned.",
+        steps=[Step("tool_result", "clean_dataset", '{"output_file": "d_clean.csv"}')],
+        seconds=0.1,
+        tokens=5,
+    )
+    res_res = AgentResult(
+        answer="Researched.",
+        steps=[Step("tool_result", "web_search", "info")],
+        seconds=0.1,
+        tokens=5,
+    )
+    res_ml = AgentResult(
+        answer="Trained.",
+        steps=[Step("tool_result", "train_and_compare", "0.95")],
+        seconds=0.1,
+        tokens=5,
+    )
+    m_res = SimpleNamespace(run=lambda s: {"agent": "research", "result": "Researched."}, _agent=SimpleNamespace(last_result=res_res))
+    m_data = SimpleNamespace(run=lambda s: {"agent": "data", "result": "Cleaned."}, _agent=SimpleNamespace(last_result=res_data))
+
+    def ml_run(s):
+        seen_ml_inst.append(s.task)
+        return {"agent": "ml", "result": "Trained."}
+
+    m_ml = SimpleNamespace(run=ml_run, _agent=SimpleNamespace(last_result=res_ml))
+    with patch.dict(planner.AGENTS, {"research": m_res, "data": m_data, "ml": m_ml}), patch.object(
+        planner,
+        "make_plan",
+        return_value=[
+            {"agent": "research", "instruction": "r", "parallel_group": 1},
+            {"agent": "data", "instruction": "d", "parallel_group": 1},
+            {"agent": "ml", "instruction": "m", "parallel_group": 2},
+        ],
+    ), patch.object(planner, "ask", return_value="Final merged."), patch.object(
+        planner, "_judge_claims", return_value=[]
+    ), patch.object(
+        planner.memory, "add"
+    ), patch.object(planner.knowledge_graph, "add_edge"):
+        p_out = planner.run_plan("full pipeline")
+    results.append(("parallel plan runs all 3 steps", len(p_out["steps"]) == 3 and p_out["all_ok"]))
+    results.append(("passes artifacts to downstream stage", "d_clean.csv" in seen_ml_inst[0]))
+
+    with patch.object(planner, "_judge", return_value={"judge_score": 2, "unsupported_claims": ["fake claim"]}):
+        j_probs = planner._judge_claims("answer", "evidence")
+    results.append(("judge_claims flags low-score claims", len(j_probs) == 1))
+
     failed = 0
     for name, ok in results:
         print(f"{'PASS' if ok else 'FAIL'} | {name}")

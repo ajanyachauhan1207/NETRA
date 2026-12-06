@@ -66,13 +66,18 @@ def main() -> None:
                 plan_steps = planner.make_plan("audit the codebase for secrets and prepare a Dockerfile and CI workflow")
             results.append(("planner uses neural workflow with 0 LLM calls", [s["agent"] for s in plan_steps] == ["security", "deploy"]))
 
-            # Head 3: Risk predictor & /router/predict
+            # Head 3 & 4: Risk + Compute Tier predictors & /router/predict
             r_sens = neural_router.predict_risk("prepare a Dockerfile and write python code")
             r_ro = neural_router.predict_risk("summarize recent papers on LLM reasoning")
             results.append(("risk head flags sensitive task", r_sens["sensitive"] is True))
             results.append(("risk head marks research read-only", r_ro["sensitive"] is False))
+            t_fast = neural_router.predict_tier("what is retrieval augmented generation")
+            t_pro = neural_router.predict_tier("inspect customer.csv, train churn model, audit security, and prepare Dockerfile")
+            results.append(("tier head predicts fast/balanced on simple query", t_fast["tier"] in ("fast", "balanced")))
+            results.append(("tier head predicts pro on complex multi-step", t_pro["tier"] == "pro"))
+            results.append(("reports risk & tier CV accuracy", trained["risk_cv_accuracy"] >= 0.7 and trained["tier_cv_accuracy"] >= 0.65))
             pred_api = router_predict("extract the error from screenshot.png and debug the python code")
-            results.append(("GET /router/predict returns all 3 heads", {"agent", "workflow", "risk"} <= set(pred_api)))
+            results.append(("GET /router/predict returns all 4 heads", {"agent", "workflow", "risk", "tier"} <= set(pred_api)))
         finally:
             neural_router.BRAIN_PATH = orig_path
             neural_router.LOG_PATH = orig_log

@@ -1,15 +1,17 @@
 ﻿"""FastAPI app. POST /task runs one task through NETRA Core."""
 
+import asyncio
 import json
 import secrets
 import time
 import uuid
+from collections import defaultdict
 from dataclasses import asdict
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Response, StreamingResponse
 from pydantic import BaseModel
 
 from core.config import get_settings
@@ -26,10 +28,13 @@ from core.models import (
     PlanResponse,
     TaskRequest,
     TaskResponse,
+    TaskState,
 )
 from core.orchestrator import run_task
-from core.planner import run_plan
+from core.planner import AGENTS, run_plan
 from core.policies import decide_approval, list_approvals
+from core.tools import WORKSPACE, _safe, project_workspace
+from core.trace import prune_logs
 
 app = FastAPI(title="NETRA", version="0.1.0")
 
@@ -43,14 +48,39 @@ app.add_middleware(
 )
 
 
+_RATE_BUCKETS: dict[str, list[float]] = defaultdict(list)
+
+
 @app.middleware("http")
 async def trace_and_timing(request: Request, call_next):
     trace_id = request.headers.get("X-Trace-ID") or uuid.uuid4().hex[:12]
     start = time.perf_counter()
+
+    limit = get_settings().rate_limit_per_min
+    remaining = None
+    if limit > 0 and request.url.path not in ("/health", "/"):
+        key = request.headers.get("X-API-Key") or (
+            request.client.host if request.client else "anon"
+        )
+        now = time.time()
+        bucket = [t for t in _RATE_BUCKETS[key] if now - t < 60.0]
+        if len(bucket) >= limit:
+            _RATE_BUCKETS[key] = bucket
+            return JSONResponse(
+                status_code=429,
+                content={"detail": "Rate limit exceeded"},
+                headers={"X-Trace-ID": trace_id, "X-RateLimit-Remaining": "0"},
+            )
+        bucket.append(now)
+        _RATE_BUCKETS[key] = bucket
+        remaining = str(limit - len(bucket))
+
     response = await call_next(request)
     ms = round((time.perf_counter() - start) * 1000, 2)
     response.headers["X-Trace-ID"] = trace_id
     response.headers["X-Process-Time-Ms"] = str(ms)
+    if remaining is not None:
+        response.headers["X-RateLimit-Remaining"] = remaining
     return response
 
 
@@ -162,14 +192,103 @@ def metrics() -> dict:
 
 @app.post("/task", response_model=TaskResponse, dependencies=[Depends(require_api_key)])
 def create_task(body: TaskRequest) -> TaskResponse:
-    """Route the task and return the agent result (or approval checkpoint)."""
+    """Route the task (or run a chosen specialist directly) and return the result."""
     req_approval = body.require_approval
     if req_approval is None:
         try:
             req_approval = bool(predict_risk(body.task)["sensitive"])
         except Exception:
             req_approval = False
+    if body.agent is not None:
+        mod = AGENTS.get(body.agent)
+        if mod is None:
+            raise HTTPException(status_code=404, detail=f"Unknown agent: {body.agent}")
+        out = mod.run(TaskState(task=body.task, agent=body.agent, require_approval=req_approval))
+        return TaskResponse(
+            task=body.task,
+            agent=body.agent,
+            result=out.get("result", ""),
+            status=out.get("status", "completed"),
+            approval_id=out.get("approval_id"),
+        )
     return run_task(body.task, require_approval=req_approval)
+
+
+@app.get("/workspace/files")
+def workspace_files(project_id: str | None = None) -> dict:
+    """List generated files inside workspace/ (or a project_id subfolder)."""
+    try:
+        base = project_workspace(project_id) if project_id else WORKSPACE
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    items = []
+    for p in sorted(base.rglob("*")):
+        if p.is_file():
+            rel = str(p.relative_to(WORKSPACE)).replace("\\", "/")
+            items.append({"path": rel, "bytes": p.stat().st_size})
+    return {"files": items, "count": len(items)}
+
+
+@app.get("/workspace/file")
+def workspace_file(path: str, download: bool = False):
+    """Read or download a generated file from workspace/."""
+    try:
+        target = _safe(path)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid path outside workspace")
+    if not target.is_file():
+        raise HTTPException(status_code=404, detail="File not found")
+    data = target.read_bytes()
+    if download:
+        return Response(
+            content=data,
+            media_type="application/octet-stream",
+            headers={"Content-Disposition": f'attachment; filename="{target.name}"'},
+        )
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        img_mimes = {
+            ".png": "image/png",
+            ".jpg": "image/jpeg",
+            ".jpeg": "image/jpeg",
+            ".webp": "image/webp",
+            ".gif": "image/gif",
+        }
+        if target.suffix.lower() in img_mimes:
+            return Response(content=data, media_type=img_mimes[target.suffix.lower()])
+        return {"path": path, "binary": True, "bytes": len(data)}
+    return PlainTextResponse(text)
+
+
+class UploadRequest(BaseModel):
+    filename: str
+    content_b64: str
+    project_id: str | None = None
+
+
+@app.post("/workspace/upload", dependencies=[Depends(require_api_key)])
+def workspace_upload(body: UploadRequest) -> dict:
+    """Upload a base64-encoded file safely into workspace/ (max 10 MB)."""
+    import base64
+
+    try:
+        if body.project_id:
+            project_workspace(body.project_id)
+            target = _safe(f"projects/{body.project_id}/{body.filename}")
+        else:
+            target = _safe(body.filename)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid path outside workspace")
+    try:
+        raw = base64.b64decode(body.content_b64, validate=True)
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid base64 content")
+    if len(raw) > 10 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="File exceeds 10 MB limit")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(raw)
+    return {"path": str(target.relative_to(WORKSPACE)).replace("\\", "/"), "bytes": len(raw)}
 
 
 @app.get("/approvals", response_model=list[ApprovalRequest], dependencies=[Depends(require_api_key)])
@@ -241,3 +360,34 @@ def cancel_job_route(job_id: str) -> JobStatus:
     except KeyError as e:
         raise HTTPException(status_code=404, detail=str(e))
     return _to_job_status(rec)
+
+
+@app.get("/jobs/{job_id}/stream", dependencies=[Depends(require_api_key)])
+async def stream_job(job_id: str):
+    """Stream Server-Sent Events (SSE) for a background job until completion."""
+    if get_job(job_id) is None:
+        raise HTTPException(status_code=404, detail=f"Unknown job_id: {job_id}")
+
+    async def _events():
+        sent_idx = 0
+        while True:
+            rec = get_job(job_id)
+            if rec is None:
+                break
+            ev_list = list(getattr(rec, "events", []) or [])
+            while sent_idx < len(ev_list):
+                yield f"event: progress\ndata: {json.dumps(ev_list[sent_idx], default=str)}\n\n"
+                sent_idx += 1
+            payload = _to_job_status(rec).model_dump()
+            yield f"data: {json.dumps(payload, default=str)}\n\n"
+            if rec.status in ("completed", "failed", "cancelled"):
+                break
+            await asyncio.sleep(0.2)
+
+    return StreamingResponse(_events(), media_type="text/event-stream")
+
+
+@app.post("/admin/cleanup", dependencies=[Depends(require_api_key)])
+def admin_cleanup(max_age_days: int = 30) -> dict:
+    """Prune old run log entries according to retention policy."""
+    return {"logs": prune_logs(max_age_days=max(1, int(max_age_days)))}

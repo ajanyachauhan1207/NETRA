@@ -11,7 +11,7 @@ from agents.security import run as run_security
 from agents.vision import run as run_vision
 from core.llm import ask
 from core.models import AgentName, TaskResponse, TaskState
-from core.neural_router import predict_agent
+from core.neural_router import predict_agent, predict_tier
 
 _VALID: tuple[str, ...] = (
     "research",
@@ -160,9 +160,17 @@ def build_graph():
 orchestrator = build_graph()
 
 
-def run_task(task: str, require_approval: bool = False) -> TaskResponse:
+def run_task(task: str, require_approval: bool = False, tier: str | None = None) -> TaskResponse:
     """Run a task through the orchestrator and return the API model."""
-    final = orchestrator.invoke(TaskState(task=task, require_approval=require_approval))
+    chosen_tier = tier
+    if chosen_tier is None:
+        try:
+            chosen_tier = predict_tier(task)["tier"]
+        except Exception:
+            chosen_tier = "balanced"
+    final = orchestrator.invoke(
+        TaskState(task=task, require_approval=require_approval, tier=chosen_tier)
+    )
     state = final if isinstance(final, TaskState) else TaskState.model_validate(final)
     if state.agent is None:
         raise RuntimeError("Orchestrator finished without choosing an agent.")

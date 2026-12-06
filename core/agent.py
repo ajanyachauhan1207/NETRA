@@ -8,7 +8,7 @@ from google.genai import types
 
 from core.llm import generate
 from core.policies import approval_reason, create_approval, requires_approval
-from core.trace import log_run
+from core.trace import emit_progress, log_run, prompt_hash
 
 _ERROR_PREFIXES = (
     "Tool error",
@@ -73,6 +73,7 @@ class BaseAgent:
         errors,
         status: str = "completed",
         approval_id: str | None = None,
+        tier: str = "balanced",
     ):
         result = AgentResult(
             answer=answer,
@@ -84,7 +85,13 @@ class BaseAgent:
             approval_id=approval_id,
         )
         self.last_result = result
-        log_run(self.name, task, result)
+        log_run(
+            self.name,
+            task,
+            result,
+            tier=tier,
+            prompt_ver=prompt_hash(self.system_prompt),
+        )
         return result
 
     def run(
@@ -92,6 +99,7 @@ class BaseAgent:
         task: str,
         require_approval: bool = False,
         approval_callback: Callable[[str, dict, str], bool] | None = None,
+        tier: str = "balanced",
     ) -> AgentResult:
         start = time.time()
         steps: list[Step] = []
@@ -124,20 +132,21 @@ class BaseAgent:
                     tokens,
                     errors,
                 )
-            resp = generate(contents, config)
+            resp = generate(contents, config, tier=tier)
             usage = getattr(resp, "usage_metadata", None)
             tokens += int(getattr(usage, "total_token_count", 0) or 0)
             calls = resp.function_calls
             if not calls:
                 text = resp.text or ""
                 steps.append(Step("final", self.name, text))
-                return self._finish(task, text, steps, start, tokens, errors)
+                return self._finish(task, text, steps, start, tokens, errors, tier=tier)
 
             contents.append(resp.candidates[0].content)
             parts = []
             for call in calls:
                 args = dict(call.args or {})
                 steps.append(Step("tool_call", call.name, str(args)))
+                emit_progress("tool_call", {"agent": self.name, "tool": call.name})
                 if requires_approval(call.name):
                     reason = approval_reason(call.name)
                     if approval_callback is not None:
@@ -169,7 +178,9 @@ class BaseAgent:
                             approval_id=rec.approval_id,
                         )
                 out = self._call_tool(call.name, args)
-                errors += _is_error(out)
+                err = _is_error(out)
+                errors += err
+                emit_progress("tool_result", {"agent": self.name, "tool": call.name, "error": bool(err)})
                 steps.append(Step("tool_result", call.name, out[:12000]))
                 parts.append(
                     types.Part.from_function_response(

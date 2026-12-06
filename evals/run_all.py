@@ -14,6 +14,7 @@ SUITES = [
     "evals.test_jobs",
     "evals.test_neural_router",
     "evals.test_industrial",
+    "evals.test_multinode",
 ]
 
 

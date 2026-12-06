@@ -243,3 +243,70 @@ def audit_agent_tools() -> str:
             "note": "Heuristic text checks, not a full audit.",
         }
     )
+
+
+def scan_ast_risks(path: str = ".") -> str:
+    """Parse Python files with ast to detect eval, exec, __import__, os.system,
+    pickle.load(s), and subprocess(..., shell=True)."""
+    import ast
+
+    base = _resolve(path)
+    findings = []
+    for f in _iter_files(base, {".py"}):
+        src = f.read_text(encoding="utf-8", errors="ignore")
+        try:
+            tree = ast.parse(src)
+        except SyntaxError:
+            continue
+        rel = str(f.relative_to(ROOT))
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call):
+                continue
+            fn = node.func
+            name = ""
+            if isinstance(fn, ast.Name):
+                name = fn.id
+            elif isinstance(fn, ast.Attribute) and isinstance(fn.value, ast.Name):
+                name = f"{fn.value.id}.{fn.attr}"
+            if name in ("eval", "exec", "__import__", "os.system", "pickle.load", "pickle.loads"):
+                findings.append({"file": rel, "line": node.lineno, "call": name, "severity": "high"})
+            elif name.startswith("subprocess.") and any(
+                kw.arg == "shell" and isinstance(kw.value, ast.Constant) and kw.value.value is True
+                for kw in node.keywords
+            ):
+                findings.append({"file": rel, "line": node.lineno, "call": f"{name}(shell=True)", "severity": "high"})
+    return json.dumps({"findings": findings[:50], "count": len(findings)})
+
+
+def check_osv_vulnerabilities(req_path: str = "requirements.txt") -> str:
+    """Query OSV.dev for known CVEs on pinned PyPI packages in requirements.txt."""
+    import httpx
+
+    req = _resolve(req_path)
+    if not req.is_file():
+        return json.dumps({"error": f"{req_path} not found", "vulnerable": []})
+    queries = []
+    pkgs = []
+    for line in req.read_text(encoding="utf-8", errors="ignore").splitlines():
+        s = line.strip()
+        if not s or s.startswith("#") or "==" not in s:
+            continue
+        name, ver = s.split("==", 1)
+        name = name.split("[")[0].strip()
+        ver = ver.strip()
+        pkgs.append((name, ver))
+        queries.append({"package": {"name": name, "ecosystem": "PyPI"}, "version": ver})
+    if not queries:
+        return json.dumps({"checked": 0, "vulnerable": []})
+    try:
+        r = httpx.post("https://api.osv.dev/v1/querybatch", json={"queries": queries}, timeout=10)
+        r.raise_for_status()
+        results = r.json().get("results", [])
+        vuln = []
+        for (name, ver), res in zip(pkgs, results):
+            vulns = res.get("vulns") or []
+            if vulns:
+                vuln.append({"package": name, "version": ver, "ids": [v.get("id") for v in vulns[:5]]})
+        return json.dumps({"checked": len(pkgs), "vulnerable": vuln})
+    except Exception as e:
+        return json.dumps({"checked": len(pkgs), "error": str(e), "vulnerable": []})

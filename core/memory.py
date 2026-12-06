@@ -1,17 +1,18 @@
-"""Shared memory: SQLite store with TF-IDF retrieval.
+"""Shared memory: SQLite/PostgreSQL + TF-IDF locally, or Qdrant + dense embeddings.
 
-Same interface can later sit on Qdrant plus embeddings. Agents get recall()
-only. Writes come from the user (CLI) or from checked planner runs, so an
-agent cannot launder its own guesses into trusted evidence.
+Agents get recall() only. Writes come from the user (CLI) or from checked
+planner runs, so an agent cannot launder its own guesses into trusted evidence.
 """
 
 import re
-import sqlite3
 import sys
 import time
-from contextlib import closing
+import uuid
+from contextlib import contextmanager
 from pathlib import Path
 
+from core.config import get_settings
+from core.db import connect
 from core.sec_tools import SECRET_PATTERNS
 
 DB_PATH = Path("memory") / "netra.db"
@@ -19,22 +20,60 @@ CHUNK_CHARS = 800
 OVERLAP = 100
 MIN_SCORE = 0.15
 DOC_SUFFIXES = {".txt", ".md"}
+_EMBEDDER = None
+_QDRANT = None
 
 
-def _conn() -> sqlite3.Connection:
-    DB_PATH.parent.mkdir(exist_ok=True)
-    con = sqlite3.connect(DB_PATH)
-    con.execute(
-        """CREATE TABLE IF NOT EXISTS chunks (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            kind TEXT NOT NULL,
-            source TEXT NOT NULL,
-            text TEXT NOT NULL,
-            created REAL NOT NULL,
-            UNIQUE(kind, source, text)
-        )"""
-    )
-    return con
+def _use_qdrant() -> bool:
+    return bool(get_settings().qdrant_url)
+
+
+def _embed(texts: list[str]) -> list[list[float]]:
+    global _EMBEDDER
+    if _EMBEDDER is None:
+        from sentence_transformers import SentenceTransformer
+
+        _EMBEDDER = SentenceTransformer(get_settings().embedding_model)
+    vecs = _EMBEDDER.encode(texts, normalize_embeddings=True)
+    return [v.tolist() if hasattr(v, "tolist") else list(v) for v in vecs]
+
+
+def _qdrant(dim: int | None = None):
+    global _QDRANT
+    from qdrant_client import QdrantClient
+    from qdrant_client.models import Distance, VectorParams
+
+    cfg = get_settings()
+    if _QDRANT is None:
+        _QDRANT = QdrantClient(url=cfg.qdrant_url)
+    col = cfg.qdrant_collection
+    if dim is not None:
+        existing = {c.name for c in _QDRANT.get_collections().collections}
+        if col not in existing:
+            _QDRANT.create_collection(
+                collection_name=col,
+                vectors_config=VectorParams(size=dim, distance=Distance.COSINE),
+            )
+    return _QDRANT
+
+
+def _point_id(kind: str, source: str, text: str) -> str:
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, f"{kind}:{source}:{text}"))
+
+
+@contextmanager
+def _conn():
+    with connect(DB_PATH) as db:
+        db.execute(
+            """CREATE TABLE IF NOT EXISTS chunks (
+                chunk_id TEXT PRIMARY KEY,
+                kind TEXT NOT NULL,
+                source TEXT NOT NULL,
+                text TEXT NOT NULL,
+                created REAL NOT NULL
+            )"""
+        )
+        yield db
 
 
 def _has_secret(text: str) -> bool:
@@ -67,20 +106,72 @@ def add(text: str, kind: str = "note", source: str = "user") -> int:
     """Store text as chunks. Returns number of new chunks. Refuses secrets."""
     if _has_secret(text):
         raise ValueError("text looks like it contains a secret, not stored")
-    rows = [(kind, source, c, time.time()) for c in chunk_text(text)]
-    with closing(_conn()) as con, con:
-        before = con.total_changes
-        con.executemany(
-            "INSERT OR IGNORE INTO chunks(kind, source, text, created) "
-            "VALUES (?, ?, ?, ?)",
-            rows,
-        )
-        return con.total_changes - before
+    chunks = chunk_text(text)
+    if not chunks:
+        return 0
+    if _use_qdrant():
+        from qdrant_client.models import PointStruct
+
+        vecs = _embed(chunks)
+        client = _qdrant(dim=len(vecs[0]))
+        col = get_settings().qdrant_collection
+        ids = [_point_id(kind, source, c) for c in chunks]
+        existing = {p.id for p in client.retrieve(collection_name=col, ids=ids)}
+        new_points = [
+            PointStruct(
+                id=pid,
+                vector=vec,
+                payload={"kind": kind, "source": source, "text": c, "created": time.time()},
+            )
+            for pid, vec, c in zip(ids, vecs, chunks)
+            if pid not in existing
+        ]
+        if new_points:
+            client.upsert(collection_name=col, points=new_points)
+        return len(new_points)
+
+    rows = [(_point_id(kind, source, c), kind, source, c, time.time()) for c in chunks]
+    added = 0
+    with _conn() as con:
+        for row in rows:
+            cur = con.execute(
+                "INSERT INTO chunks(chunk_id, kind, source, text, created) "
+                "VALUES (?, ?, ?, ?, ?) ON CONFLICT (chunk_id) DO NOTHING",
+                row,
+            )
+            added += cur.rowcount if cur.rowcount and cur.rowcount > 0 else 0
+    return added
 
 
 def search(query: str, k: int = 4, kinds: set[str] | None = None) -> list[dict]:
-    """Top-k chunks. Blends word TF-IDF with character n-gram TF-IDF, so
-    'orchestrates' still matches 'orchestration'."""
+    """Top-k chunks via Qdrant dense vectors (multi-node) or hybrid TF-IDF (local)."""
+    if _use_qdrant():
+        if not query or not query.strip():
+            return []
+        from qdrant_client.models import FieldCondition, Filter, MatchAny
+
+        vec = _embed([query])[0]
+        client = _qdrant(dim=len(vec))
+        col = get_settings().qdrant_collection
+        q_filter = (
+            Filter(must=[FieldCondition(key="kind", match=MatchAny(any=list(kinds)))])
+            if kinds
+            else None
+        )
+        res = client.query_points(
+            collection_name=col, query=vec, limit=k, query_filter=q_filter
+        )
+        return [
+            {
+                "score": round(float(p.score), 3),
+                "kind": p.payload["kind"],
+                "source": p.payload["source"],
+                "text": p.payload["text"],
+            }
+            for p in res.points
+            if float(p.score) >= MIN_SCORE
+        ]
+
     from sklearn.feature_extraction.text import ENGLISH_STOP_WORDS, TfidfVectorizer
     from sklearn.metrics.pairwise import linear_kernel
 
@@ -90,7 +181,7 @@ def search(query: str, k: int = 4, kinds: set[str] | None = None) -> list[dict]:
     if not terms:
         return []
     q = " ".join(terms)
-    with closing(_conn()) as con:
+    with _conn() as con:
         rows = con.execute("SELECT kind, source, text FROM chunks").fetchall()
     if kinds:
         rows = [r for r in rows if r[0] in kinds]
@@ -151,7 +242,20 @@ def ingest_folder(folder: str = "docs") -> str:
 
 def stats_dict() -> dict[str, int]:
     """Return chunk counts grouped by memory kind."""
-    with closing(_conn()) as con:
+    if _use_qdrant():
+        client = _qdrant()
+        col = get_settings().qdrant_collection
+        counts: dict[str, int] = {}
+        offset = None
+        while True:
+            pts, offset = client.scroll(collection_name=col, limit=256, offset=offset)
+            for p in pts:
+                k = str((p.payload or {}).get("kind", "unknown"))
+                counts[k] = counts.get(k, 0) + 1
+            if offset is None:
+                break
+        return counts
+    with _conn() as con:
         rows = con.execute("SELECT kind, COUNT(*) FROM chunks GROUP BY kind").fetchall()
     return {k: int(n) for k, n in rows}
 

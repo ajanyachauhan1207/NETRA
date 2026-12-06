@@ -87,3 +87,15 @@ def analyze_visual(
         return (resp.text or "").strip() or "No content extracted."
     except Exception as e:
         return f"Error: vision analysis failed: {e}"
+
+
+def extract_structured_table(path: str) -> str:
+    """Extract tables or key-value fields from an image or PDF as structured JSON."""
+    return analyze_visual(
+        path,
+        instruction=(
+            "Extract any tables, forms, or key-value fields into clean JSON "
+            "(either a list of row objects or a key-value object). Reply with "
+            "JSON only if structured data is present; otherwise explain what is visible."
+        ),
+    )

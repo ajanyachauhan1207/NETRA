@@ -1,12 +1,49 @@
 services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: netra
+      POSTGRES_PASSWORD: netra_dev_password
+      POSTGRES_DB: netra
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U netra"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  qdrant:
+    image: qdrant/qdrant:latest
+    volumes:
+      - qdrant_data:/qdrant/storage
+    restart: unless-stopped
+
   netra-api:
-    build: .
+    build:
+      context: .
+      args:
+        INSTALL_PROD: "true"
     ports:
       - "8000:8000"
     env_file:
       - .env
+    environment:
+      NETRA_DATABASE_URL: postgresql://netra:netra_dev_password@postgres:5432/netra
+      NETRA_QDRANT_URL: http://qdrant:6333
+      NETRA_QDRANT_COLLECTION: netra_memory
+    depends_on:
+      postgres:
+        condition: service_healthy
+      qdrant:
+        condition: service_started
     volumes:
       - ./workspace:/app/workspace
       - ./memory:/app/memory
       - ./logs:/app/logs
     restart: unless-stopped
+
+volumes:
+  pgdata:
+  qdrant_data:

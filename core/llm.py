@@ -9,6 +9,7 @@ MODELS = ["gemini-3.5-flash", "gemini-3.5-flash-lite"]
 TIERS = {
     "balanced": MODELS,
     "fast": list(reversed(MODELS)),
+    "pro": ["gemini-3.5-pro", *MODELS],
 }
 
 

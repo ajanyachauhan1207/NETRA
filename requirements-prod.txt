@@ -1,0 +1,5 @@
+psycopg[binary]
+qdrant-client
+sentence-transformers
+xgboost
+shap

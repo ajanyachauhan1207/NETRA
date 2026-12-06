@@ -95,6 +95,32 @@ def prepare_ci_workflow(output_path: str = "deploy/ci.yml") -> str:
     return json.dumps({"output_file": output_path, "ci_provider": "github_actions"})
 
 
+def prepare_compose(
+    service_name: str = "netra-api",
+    port: int = 8000,
+    output_path: str = "deploy/docker-compose.yml",
+) -> str:
+    """Write a docker-compose.yml template inside workspace/."""
+    if not re.match(r"^[a-zA-Z0-9_-]+$", service_name):
+        return "Error: invalid service name"
+    if not (1024 <= int(port) <= 65535):
+        return "Error: port must be between 1024 and 65535"
+    dest = _safe(output_path)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    yml = (
+        "services:\n"
+        f"  {service_name}:\n"
+        "    build: .\n"
+        "    ports:\n"
+        f'      - "{int(port)}:{int(port)}"\n'
+        "    env_file:\n"
+        "      - .env\n"
+        "    restart: unless-stopped\n"
+    )
+    dest.write_text(yml, encoding="utf-8")
+    return json.dumps({"output_file": output_path, "service": service_name, "port": int(port)})
+
+
 def read_run_logs(limit: int = 20) -> str:
     """Read recent execution records from logs/runs.jsonl for diagnostics."""
     log_file = ROOT / "logs" / "runs.jsonl"

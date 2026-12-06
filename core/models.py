@@ -21,6 +21,10 @@ class TaskRequest(BaseModel):
     """Body of POST /task."""
 
     task: str = Field(..., min_length=1, description="What NETRA should do.")
+    agent: AgentName | None = Field(
+        default=None,
+        description="Optional specialist agent to run directly, bypassing router.",
+    )
     require_approval: bool | None = Field(
         default=None,
         description="Pause before sensitive tools. None lets the Neural Orchestrator decide.",
@@ -34,6 +38,7 @@ class TaskState(BaseModel):
     agent: AgentName | None = None
     result: str = ""
     require_approval: bool = False
+    tier: str = "balanced"
     status: str = "completed"
     approval_id: str | None = None
 

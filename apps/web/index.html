@@ -23,38 +23,41 @@
       font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
       background: var(--bg);
       color: var(--text);
-      line-height: 1.5;
+      line-height: 1.55;
     }
-    .wrap { max-width: 1120px; margin: 0 auto; padding: 24px 18px 48px; }
+    .wrap { max-width: 1180px; margin: 0 auto; padding: 22px 18px 48px; }
     header {
       display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
-      gap: 12px; border-bottom: 1px solid var(--border); padding-bottom: 16px; margin-bottom: 20px;
+      gap: 12px; border-bottom: 1px solid var(--border); padding-bottom: 14px; margin-bottom: 16px;
     }
-    h1 { margin: 0; font-size: 1.5rem; letter-spacing: 0.04em; }
+    h1 { margin: 0; font-size: 1.45rem; letter-spacing: 0.04em; }
     .sub { color: var(--muted); font-size: 0.88rem; }
-    .roster { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 18px; }
-    .pill {
-      background: var(--panel-2); border: 1px solid var(--border); border-radius: 999px;
-      padding: 4px 10px; font-size: 0.78rem; color: var(--muted);
+    .sections { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 16px; }
+    .sec-btn {
+      background: var(--panel); color: var(--muted); border: 1px solid var(--border);
+      border-radius: 999px; padding: 6px 13px; font-size: 0.82rem; cursor: pointer;
+      transition: all 0.15s ease;
     }
-    .pill strong { color: var(--text); }
+    .sec-btn strong { color: var(--text); }
+    .sec-btn.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+    .sec-btn.active strong { color: #fff; }
     .grid { display: grid; grid-template-columns: 2fr 1fr; gap: 16px; }
-    @media (max-width: 860px) { .grid { grid-template-columns: 1fr; } }
+    @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
     .card {
       background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
       padding: 16px; margin-bottom: 16px;
     }
-    .card h2 { margin: 0 0 12px; font-size: 1rem; color: var(--text); }
-    .tabs { display: flex; gap: 8px; margin-bottom: 12px; }
-    .tab {
-      background: var(--panel-2); color: var(--muted); border: 1px solid var(--border);
-      border-radius: 6px; padding: 6px 12px; cursor: pointer; font-size: 0.85rem;
+    .card h2 { margin: 0 0 10px; font-size: 1rem; color: var(--text); }
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+    .chip {
+      background: var(--panel-2); color: #b7cbff; border: 1px solid var(--border);
+      border-radius: 6px; padding: 4px 9px; font-size: 0.77rem; cursor: pointer;
     }
-    .tab.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+    .chip:hover { border-color: var(--accent); color: #fff; }
     textarea {
-      width: 100%; min-height: 92px; background: var(--bg); color: var(--text);
-      border: 1px solid var(--border); border-radius: 8px; padding: 10px;
-      font-family: inherit; font-size: 0.92rem; resize: vertical;
+      width: 100%; min-height: 108px; background: var(--bg); color: var(--text);
+      border: 1px solid var(--border); border-radius: 8px; padding: 12px;
+      font-family: inherit; font-size: 0.96rem; line-height: 1.5; resize: vertical;
     }
     .row {
       display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
@@ -62,13 +65,14 @@
     }
     button.primary {
       background: var(--accent); color: #fff; border: none; border-radius: 7px;
-      padding: 9px 16px; font-weight: 600; cursor: pointer;
+      padding: 9px 18px; font-weight: 600; cursor: pointer;
     }
     button.primary:disabled { opacity: 0.55; cursor: wait; }
     button.sm {
       background: var(--panel-2); color: var(--text); border: 1px solid var(--border);
       border-radius: 6px; padding: 4px 10px; font-size: 0.78rem; cursor: pointer;
     }
+    button.sm:hover { border-color: var(--accent); }
     button.ok { border-color: var(--ok); color: var(--ok); }
     button.err { border-color: var(--err); color: var(--err); }
     .metrics { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
@@ -76,11 +80,11 @@
       background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px;
       padding: 10px; text-align: center;
     }
-    .metric .val { font-size: 1.15rem; font-weight: 700; }
-    .metric .lbl { font-size: 0.75rem; color: var(--muted); }
+    .metric .val { font-size: 1.1rem; font-weight: 700; }
+    .metric .lbl { font-size: 0.74rem; color: var(--muted); }
     .step {
       background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px;
-      padding: 12px; margin-top: 10px;
+      padding: 11px; margin-top: 10px;
     }
     .badge {
       display: inline-block; font-size: 0.72rem; font-weight: 600; padding: 2px 7px;
@@ -88,12 +92,38 @@
     }
     .badge.ok { background: rgba(46, 204, 113, 0.16); color: var(--ok); }
     .badge.warn { background: rgba(245, 166, 35, 0.16); color: var(--warn); }
-    pre {
-      white-space: pre-wrap; word-break: break-word; background: var(--bg);
+    .badge.err { background: rgba(255, 92, 122, 0.16); color: var(--err); }
+    .output-box {
+      background: var(--bg); border: 1px solid var(--border); border-radius: 8px;
+      padding: 14px; margin-top: 10px; font-size: 0.93rem;
+    }
+    .output-box h3, .output-box h4 { margin: 10px 0 6px; color: #b7cbff; }
+    .output-box pre {
+      white-space: pre-wrap; word-break: break-word; background: #0e152b;
       border: 1px solid var(--border); border-radius: 6px; padding: 10px;
-      font-size: 0.84rem; margin: 8px 0 0;
+      font-size: 0.84rem; overflow-x: auto;
+    }
+    .output-box code {
+      background: #1b2547; padding: 1px 5px; border-radius: 4px; font-size: 0.86em;
+    }
+    .file-row {
+      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+      padding: 6px 0; border-bottom: 1px solid var(--border); font-size: 0.83rem;
+    }
+    .file-row:last-child { border-bottom: none; }
+    .pill {
+      background: var(--panel-2); border: 1px solid var(--border); border-radius: 999px;
+      padding: 4px 10px; font-size: 0.78rem; color: var(--muted);
     }
     .muted { color: var(--muted); font-size: 0.84rem; }
+    details.about-box {
+      background: var(--panel-2); border: 1px solid var(--border); border-radius: 7px;
+      padding: 6px 10px; margin-bottom: 10px; font-size: 0.83rem; color: var(--muted);
+    }
+    details.about-box summary {
+      cursor: pointer; color: #b7cbff; font-weight: 600; font-size: 0.8rem; user-select: none;
+    }
+    details.about-box p { margin: 6px 0 2px; color: var(--text); line-height: 1.45; }
   </style>
 </head>
 <body>
@@ -106,25 +136,21 @@
       <div id="health" class="pill">Checking API...</div>
     </header>
 
-    <div class="roster">
-      <span class="pill"><strong>Research</strong> Web &amp; memory</span>
-      <span class="pill"><strong>Code</strong> Write &amp; test</span>
-      <span class="pill"><strong>Data</strong> Inspect &amp; clean</span>
-      <span class="pill"><strong>ML</strong> Train &amp; explain</span>
-      <span class="pill"><strong>Vision</strong> OCR &amp; images</span>
-      <span class="pill"><strong>Deploy</strong> Docker &amp; health</span>
-      <span class="pill"><strong>Security</strong> Secrets &amp; audit</span>
-      <span class="pill"><strong>Eval</strong> Grounding checks</span>
-    </div>
+    <div id="sectionBar" class="sections"></div>
 
     <div class="grid">
       <div>
         <div class="card">
-          <div class="tabs">
-            <button id="tabTask" class="tab active" onclick="setMode('task')">Single Task (/task)</button>
-            <button id="tabPlan" class="tab" onclick="setMode('plan')">Multi-Step Plan (/plan)</button>
+          <div class="row" style="margin-top:0; margin-bottom:8px;">
+            <h2 id="secTitle" style="margin:0;">Auto (NETRA Core)</h2>
+            <span id="secDesc" class="muted">Routes automatically via Neural Brain + LLM</span>
           </div>
-          <textarea id="prompt" placeholder="Ask NETRA to research, code, inspect a CSV, train ML models, analyze an image, prepare Docker, or audit security..."></textarea>
+          <details class="about-box">
+            <summary>About this model</summary>
+            <p id="secAbout"></p>
+          </details>
+          <div id="promptChips" class="chips"></div>
+          <textarea id="prompt" placeholder="Describe what you want NETRA to do... (Press Ctrl+Enter to run)"></textarea>
           <div class="row">
             <label id="approvalWrap" class="muted">
               <input type="checkbox" id="reqApproval" /> Always require approval (unchecked = Neural Risk auto-gate)
@@ -137,8 +163,29 @@
         </div>
 
         <div id="outputCard" class="card" style="display:none;">
-          <h2 id="outputTitle">Result</h2>
+          <div class="row" style="margin-top:0;">
+            <h2 id="outputTitle" style="margin:0;">Result</h2>
+            <div style="display:flex; gap:6px;">
+              <button class="sm" onclick="copyLastResult()">Copy</button>
+              <button class="sm" onclick="downloadLastResult()">Download .md</button>
+            </div>
+          </div>
           <div id="outputBody"></div>
+        </div>
+
+        <div id="readerCard" class="card" style="display:none;">
+          <div class="row" style="margin-top:0;">
+            <h2 id="readerTitle" style="margin:0;">File Viewer</h2>
+            <div style="display:flex; gap:6px;">
+              <button class="sm" onclick="copyReader()">Copy File</button>
+              <button class="sm" onclick="downloadReader()">Download</button>
+              <button class="sm err" onclick="closeReader()">Close</button>
+            </div>
+          </div>
+          <div class="output-box">
+            <img id="readerImg" style="display:none; max-width:100%; border-radius:6px;" alt="Workspace image" />
+            <pre id="readerPre" style="margin:0;"></pre>
+          </div>
         </div>
       </div>
 
@@ -159,6 +206,19 @@
             <button class="sm" onclick="loadApprovals()">Refresh</button>
           </div>
           <div id="approvalsList" class="muted">No pending approvals.</div>
+        </div>
+
+        <div class="card">
+          <div class="row" style="margin-top:0; margin-bottom:8px;">
+            <h2 style="margin:0;">Generated Files (Workspace)</h2>
+            <button class="sm" onclick="loadFiles()">Refresh</button>
+          </div>
+          <div class="row" style="margin-top:0; margin-bottom:8px; gap:6px;">
+            <input id="projectId" type="text" placeholder="Project ID (optional)" style="flex:1; background:var(--bg); color:var(--text); border:1px solid var(--border); border-radius:6px; padding:4px 8px; font-size:0.8rem;" onchange="loadFiles()" />
+            <input id="uploadInput" type="file" style="display:none;" onchange="uploadSelectedFile()" />
+            <button class="sm" onclick="document.getElementById('uploadInput').click()">Upload File</button>
+          </div>
+          <div id="filesList" class="muted">Loading files...</div>
         </div>
 
         <div class="card">
@@ -190,13 +250,191 @@
   </div>
 
   <script>
-    let mode = "task";
-    function setMode(m) {
-      mode = m;
-      document.getElementById("tabTask").classList.toggle("active", m === "task");
-      document.getElementById("tabPlan").classList.toggle("active", m === "plan");
-      document.getElementById("approvalWrap").style.display = m === "task" ? "inline-flex" : "none";
+    const SECTIONS = [
+      { id: "auto", label: "Auto (Core)", mode: "task", agent: null, desc: "Routes automatically via Neural Brain + LLM",
+        about: "NETRA Core reads your request and uses the trained 3-head Neural Brain (with LLM backup) to pick the right specialist agent and decide if human approval is needed before changing any files.",
+        chips: [
+          "What is retrieval augmented generation and why does it matter?",
+          "Write a python function to check palindromes in palindrome.py with unit tests and run them."
+        ]},
+      { id: "plan", label: "Multi-Step Plan", mode: "plan", agent: null, desc: "Decomposes goal into 1–4 ordered specialist steps",
+        about: "Breaks a big goal into 1 to 4 steps, runs the right specialists in order (passing earlier results forward), checks that numbers and URLs are real, and merges everything into one final answer.",
+        chips: [
+          "Inspect data.csv for missing values and outliers, train and compare classification models on target, audit the project for security issues, and prepare a Dockerfile and CI workflow."
+        ]},
+      { id: "research", label: "Research", mode: "task", agent: "research", desc: "Web search, page reading, memory recall & citations",
+        about: "Searches saved memory first, then runs live web searches and reads the best pages to give you a clear, source-backed answer with real URLs instead of guesses.",
+        chips: [
+          "Compare LangGraph and AutoGen for multi-agent orchestration with sources."
+        ]},
+      { id: "code", label: "Code", mode: "task", agent: "code", desc: "Write, run, debug & test Python in workspace/",
+        about: "Writes Python code and unit tests safely inside your workspace folder, runs them, reads any errors, and fixes bugs until all tests pass. Created files appear in Generated Files on the right.",
+        chips: [
+          "Write a binary search module in binary_search.py with unit tests and run them."
+        ]},
+      { id: "data", label: "Data", mode: "task", agent: "data", desc: "Inspect schema, missing values, outliers & clean CSVs",
+        about: "Checks your CSV files for column types, missing values, duplicate rows, outliers, and correlations. Can also clean the dataset and save a new cleaned CSV with a step-by-step log.",
+        chips: [
+          "Inspect data.csv for missing values, duplicates, outliers, and correlations."
+        ]},
+      { id: "ml", label: "ML", mode: "task", agent: "ml", desc: "5-fold CV, model comparison & feature importance",
+        about: "Automatically detects whether your problem is classification or regression, trains and compares multiple models using 5-fold cross-validation, saves the best model, and explains which features mattered most.",
+        chips: [
+          "Profile data.csv, train and compare classifiers on target, and explain top features."
+        ]},
+      { id: "vision", label: "Vision", mode: "task", agent: "vision", desc: "OCR, screenshot debugging, charts & PDF extraction",
+        about: "Reads images, screenshots, charts, and PDFs stored in your workspace. Useful for extracting text (OCR), reading table values, or pulling error messages from a screenshot.",
+        chips: [
+          "List visual files in workspace and extract text/details from them."
+        ]},
+      { id: "deploy", label: "Deploy", mode: "task", agent: "deploy", desc: "Dockerfile, .env.example, CI workflow & health checks",
+        about: "Prepares ready-to-use deployment files (Dockerfile, .env.example without real secrets, and GitHub Actions CI workflow), checks local app health, and summarizes recent logs.",
+        chips: [
+          "Prepare a Dockerfile, .env.example, and GitHub Actions ci.yml in workspace/deploy/."
+        ]},
+      { id: "security", label: "Security", mode: "task", agent: "security", desc: "Secret scan, risky code rules & tool permission audit",
+        about: "Scans the project for accidentally leaked API keys or passwords, flags risky code patterns (like eval or shell=True), finds unpinned packages, and audits which tools each agent is allowed to use.",
+        chips: [
+          "Scan the project for exposed secrets, risky code patterns, unpinned deps, and tool permissions."
+        ]}
+    ];
+
+    let activeSection = SECTIONS[0];
+    let lastOutputText = "";
+    let lastOutputName = "netra-result.md";
+    let currentReaderPath = "";
+    let currentReaderText = "";
+
+    function renderSections() {
+      const bar = document.getElementById("sectionBar");
+      bar.innerHTML = SECTIONS.map(s =>
+        `<button class="sec-btn ${s.id === activeSection.id ? 'active' : ''}" onclick="selectSection('${s.id}')"><strong>${s.label}</strong></button>`
+      ).join("");
+      document.getElementById("secTitle").textContent = activeSection.label;
+      document.getElementById("secDesc").textContent = activeSection.desc;
+      document.getElementById("secAbout").textContent = activeSection.about || "";
+      document.getElementById("approvalWrap").style.display = activeSection.mode === "task" ? "inline-flex" : "none";
+      const chips = document.getElementById("promptChips");
+      chips.innerHTML = activeSection.chips.map((c, idx) =>
+        `<button class="chip" onclick="useChip(${idx})">${escapeHtml(c.slice(0, 72))}${c.length > 72 ? '...' : ''}</button>`
+      ).join("");
     }
+
+    function selectSection(id) {
+      activeSection = SECTIONS.find(s => s.id === id) || SECTIONS[0];
+      renderSections();
+    }
+
+    function useChip(idx) {
+      document.getElementById("prompt").value = activeSection.chips[idx] || "";
+      document.getElementById("prompt").focus();
+    }
+
+    document.getElementById("prompt").addEventListener("keydown", e => {
+      if (e.ctrlKey && e.key === "Enter") submitWork();
+    });
+
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, c => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      }[c]));
+    }
+
+    function renderMd(raw) {
+      let text = escapeHtml(raw || "");
+      text = text.replace(/```([\s\S]*?)```/g, (_, code) => `<pre>${code.trim()}</pre>`);
+      text = text.replace(/^### (.+)$/gm, "<h4>$1</h4>");
+      text = text.replace(/^## (.+)$/gm, "<h3>$1</h3>");
+      text = text.replace(/^# (.+)$/gm, "<h3>$1</h3>");
+      text = text.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
+      text = text.replace(/`([^`\n]+)`/g, "<code>$1</code>");
+      text = text.replace(/\n/g, "<br>");
+      return text;
+    }
+
+    function copyText(text) {
+      if (navigator.clipboard) navigator.clipboard.writeText(text);
+    }
+    function copyLastResult() { copyText(lastOutputText); }
+    function downloadLastResult() {
+      const blob = new Blob([lastOutputText], { type: "text/markdown" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = lastOutputName;
+      a.click();
+    }
+
+    async function loadFiles() {
+      const box = document.getElementById("filesList");
+      const pid = (document.getElementById("projectId").value || "").trim();
+      const url = pid ? `/workspace/files?project_id=${encodeURIComponent(pid)}` : "/workspace/files";
+      try {
+        const data = await fetch(url).then(r => r.json());
+        if (!data.files.length) {
+          box.innerHTML = `<span class="muted">No files in workspace.</span>`;
+          return;
+        }
+        box.innerHTML = data.files.map(f => `
+          <div class="file-row">
+            <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(f.path)} <span class="muted">(${f.bytes} B)</span></span>
+            <span style="display:flex; gap:4px; flex-shrink:0;">
+              <button class="sm" onclick="viewFile('${escapeHtml(f.path)}')">Read</button>
+              <a class="sm" style="text-decoration:none;" href="/workspace/file?path=${encodeURIComponent(f.path)}&download=1">Save</a>
+            </span>
+          </div>
+        `).join("");
+      } catch {
+        box.textContent = "Failed to load workspace files.";
+      }
+    }
+
+    async function uploadSelectedFile() {
+      const input = document.getElementById("uploadInput");
+      const file = input.files && input.files[0];
+      if (!file) return;
+      const pid = (document.getElementById("projectId").value || "").trim() || null;
+      const buf = await file.arrayBuffer();
+      let bin = "";
+      const bytes = new Uint8Array(buf);
+      for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+      await fetch("/workspace/upload", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ filename: file.name, content_b64: btoa(bin), project_id: pid })
+      });
+      input.value = "";
+      await loadFiles();
+    }
+
+    async function viewFile(path) {
+      const card = document.getElementById("readerCard");
+      const title = document.getElementById("readerTitle");
+      const pre = document.getElementById("readerPre");
+      const img = document.getElementById("readerImg");
+      card.style.display = "block";
+      title.textContent = path;
+      currentReaderPath = path;
+      if (/\.(png|jpe?g|webp|gif)$/i.test(path)) {
+        pre.style.display = "none";
+        img.style.display = "block";
+        img.src = `/workspace/file?path=${encodeURIComponent(path)}&t=${Date.now()}`;
+        currentReaderText = "";
+      } else {
+        img.style.display = "none";
+        pre.style.display = "block";
+        pre.textContent = "Loading...";
+        const res = await fetch(`/workspace/file?path=${encodeURIComponent(path)}`);
+        const text = await res.text();
+        currentReaderText = text;
+        pre.textContent = text;
+      }
+      card.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+    function copyReader() { copyText(currentReaderText); }
+    function downloadReader() {
+      if (currentReaderPath) window.location.href = `/workspace/file?path=${encodeURIComponent(currentReaderPath)}&download=1`;
+    }
+    function closeReader() { document.getElementById("readerCard").style.display = "none"; }
 
     async function refreshStatus() {
       try {
@@ -238,12 +476,39 @@
     }
 
     async function decide(id, approved) {
-      await fetch(`/approvals/${id}`, {
+      const rec = await fetch(`/approvals/${id}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ approved })
-      });
+      }).then(r => r.json());
       await loadApprovals();
+
+      const card = document.getElementById("outputCard");
+      const body = document.getElementById("outputBody");
+      if (approved && rec && rec.task) {
+        card.style.display = "block";
+        document.getElementById("outputTitle").textContent = `Resuming Approved Task (${rec.agent})...`;
+        body.innerHTML = `<div class="muted">Approval granted. Executing ${escapeHtml(rec.tool)} and completing task...</div>`;
+        const res = await fetch("/task", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ task: rec.task, agent: rec.agent, require_approval: false })
+        }).then(r => r.json());
+        lastOutputText = res.result || "";
+        lastOutputName = `${res.agent}-result.md`;
+        document.getElementById("outputTitle").textContent = `Task Result (${res.agent})`;
+        body.innerHTML = `
+          <span class="badge">${res.agent}</span>
+          <span class="badge ok">${res.status}</span>
+          <div class="output-box">${renderMd(res.result)}</div>
+        `;
+        refreshStatus();
+        loadFiles();
+      } else if (!approved) {
+        card.style.display = "block";
+        document.getElementById("outputTitle").textContent = "Task Denied";
+        body.innerHTML = `<span class="badge err">denied</span><div class="output-box">Execution of ${escapeHtml(rec.tool || id)} was denied by user.</div>`;
+      }
     }
 
     async function submitWork() {
@@ -255,22 +520,28 @@
       const card = document.getElementById("outputCard");
       const body = document.getElementById("outputBody");
       card.style.display = "block";
-      body.innerHTML = `<div class="muted">Executing via NETRA Core...</div>`;
+      body.innerHTML = `<div class="muted">Executing via ${escapeHtml(activeSection.label)}...</div>`;
 
       try {
-        if (mode === "task") {
+        if (activeSection.mode === "task") {
           const require_approval = document.getElementById("reqApproval").checked ? true : null;
           const res = await fetch("/task", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ task, require_approval })
+            body: JSON.stringify({ task, agent: activeSection.agent, require_approval })
           }).then(r => r.json());
+          lastOutputText = res.result || "";
+          lastOutputName = `${res.agent}-result.md`;
           document.getElementById("outputTitle").textContent = `Task Result (${res.agent})`;
           const cls = res.status === "awaiting_approval" ? "warn" : "ok";
+          const hint = res.status === "awaiting_approval"
+            ? `<div class="muted" style="margin-top:8px;">Click <strong>Approve</strong> in the Approval Checkpoints panel on the right to run this action and see the result.</div>`
+            : "";
           body.innerHTML = `
             <span class="badge">${res.agent}</span>
             <span class="badge ${cls}">${res.status}</span>
-            <pre>${escapeHtml(res.result)}</pre>
+            <div class="output-box">${renderMd(res.result)}</div>
+            ${hint}
           `;
         } else {
           const res = await fetch("/plan", {
@@ -278,6 +549,8 @@
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ task })
           }).then(r => r.json());
+          lastOutputText = res.final || "";
+          lastOutputName = `netra-plan-${res.plan_id || 'result'}.md`;
           document.getElementById("outputTitle").textContent = `Plan Result (${res.steps.length} steps)`;
           const stepsHtml = (res.structured_steps || []).map((s, i) => `
             <div class="step">
@@ -286,75 +559,20 @@
                 <span class="badge ${s.status === 'ok' ? 'ok' : 'warn'}">${s.status}</span>
                 <span class="muted">Step ${i + 1} • ${s.seconds.toFixed(1)}s • ${s.tokens} tok</span>
               </div>
-              <pre>${escapeHtml(s.summary)}</pre>
+              <div class="output-box">${renderMd(s.summary)}</div>
             </div>
           `).join("");
-          body.innerHTML = `<pre>${escapeHtml(res.final)}</pre>${stepsHtml}`;
+          body.innerHTML = `<div class="output-box">${renderMd(res.final)}</div>${stepsHtml}`;
         }
       } catch (e) {
-        body.innerHTML = `<pre>Request failed: ${e}</pre>`;
+        body.innerHTML = `<div class="output-box">Request failed: ${escapeHtml(e)}</div>`;
       } finally {
         btn.disabled = false;
         btn.textContent = "Run";
         refreshStatus();
         loadApprovals();
+        loadFiles();
       }
-    }
-
-    function escapeHtml(s) {
-      return String(s).replace(/[&<>"']/g, c => ({
-        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
-      }[c]));
-    }
-
-    refreshStatus();
-    loadApprovals();
-    refreshIntel();
-    loadJobs();
-
-    async function submitBackground() {
-      const task = document.getElementById("prompt").value.trim();
-      if (!task) return;
-      const require_approval = document.getElementById("reqApproval").checked;
-      await fetch("/jobs", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ task, mode, require_approval })
-      });
-      await loadJobs();
-    }
-
-    async function loadJobs() {
-      const box = document.getElementById("jobsList");
-      try {
-        const list = await fetch("/jobs").then(r => r.json());
-        if (!list.length) {
-          box.innerHTML = `<span class="muted">No background jobs yet.</span>`;
-          return;
-        }
-        box.innerHTML = list.slice(0, 6).map(j => {
-          const cls = j.status === "completed" ? "ok" : "warn";
-          const cancelBtn = (j.status === "queued" || j.status === "running")
-            ? `<button class="sm err" onclick="cancelJob('${j.job_id}')">Cancel</button>`
-            : "";
-          return `
-            <div class="step">
-              <div class="row" style="margin-top:0;">
-                <div><span class="badge">${j.mode}</span> <span class="badge ${cls}">${j.status}</span></div>
-                ${cancelBtn}
-              </div>
-              <div class="muted" style="margin-top:4px;">${escapeHtml(j.task.slice(0, 80))}</div>
-            </div>
-          `;
-        }).join("");
-      } catch {
-        box.textContent = "Failed to load jobs.";
-      }
-    }
-
-    async function cancelJob(id) {
-      await fetch(`/jobs/${id}/cancel`, { method: "POST" });
-      await loadJobs();
     }
 
     async function refreshIntel() {
@@ -402,6 +620,82 @@
         box.textContent = "Search failed.";
       }
     }
+
+    async function submitBackground() {
+      const task = document.getElementById("prompt").value.trim();
+      if (!task) return;
+      const require_approval = document.getElementById("reqApproval").checked;
+      const job = await fetch("/jobs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ task, mode: activeSection.mode, require_approval })
+      }).then(r => r.json());
+      await loadJobs();
+      if (job && job.job_id && typeof EventSource !== "undefined") {
+        const es = new EventSource(`/jobs/${job.job_id}/stream`);
+        es.addEventListener("progress", (ev) => {
+          const p = JSON.parse(ev.data);
+          const lbl = p.tool ? `${p.agent}: ${p.tool}` : `step ${p.step} (${p.agent})`;
+          const box = document.getElementById("jobsList");
+          const note = document.getElementById("jobProgress") || document.createElement("div");
+          note.id = "jobProgress";
+          note.className = "muted";
+          note.style.marginTop = "6px";
+          note.textContent = `Live: ${p.kind} — ${lbl}`;
+          box.prepend(note);
+        });
+        es.onmessage = async (ev) => {
+          const data = JSON.parse(ev.data);
+          await loadJobs();
+          if (data.status === "completed" || data.status === "failed" || data.status === "cancelled") {
+            es.close();
+            refreshStatus();
+            loadFiles();
+          }
+        };
+        es.onerror = () => es.close();
+      }
+    }
+
+    async function loadJobs() {
+      const box = document.getElementById("jobsList");
+      try {
+        const list = await fetch("/jobs").then(r => r.json());
+        if (!list.length) {
+          box.innerHTML = `<span class="muted">No background jobs yet.</span>`;
+          return;
+        }
+        box.innerHTML = list.slice(0, 6).map(j => {
+          const cls = j.status === "completed" ? "ok" : "warn";
+          const cancelBtn = (j.status === "queued" || j.status === "running")
+            ? `<button class="sm err" onclick="cancelJob('${j.job_id}')">Cancel</button>`
+            : "";
+          return `
+            <div class="step">
+              <div class="row" style="margin-top:0;">
+                <div><span class="badge">${j.mode}</span> <span class="badge ${cls}">${j.status}</span></div>
+                ${cancelBtn}
+              </div>
+              <div class="muted" style="margin-top:4px;">${escapeHtml(j.task.slice(0, 80))}</div>
+            </div>
+          `;
+        }).join("");
+      } catch {
+        box.textContent = "Failed to load jobs.";
+      }
+    }
+
+    async function cancelJob(id) {
+      await fetch(`/jobs/${id}/cancel`, { method: "POST" });
+      await loadJobs();
+    }
+
+    renderSections();
+    refreshStatus();
+    loadApprovals();
+    loadFiles();
+    refreshIntel();
+    loadJobs();
   </script>
 </body>
 </html>

@@ -2,12 +2,14 @@
 
 import json
 import re
+from concurrent.futures import ThreadPoolExecutor
 
 from agents import code, data, deploy, ml, research, security, vision
-from agents.eval_agent import ungrounded_numbers, ungrounded_urls
+from agents.eval_agent import _judge, ungrounded_numbers, ungrounded_urls
 from core import knowledge_graph, memory
 from core.llm import ask
-from core.neural_router import predict_workflow
+from core.neural_router import predict_tier, predict_workflow
+from core.trace import emit_progress
 from core.models import (
     ArtifactReference,
     PlanResponse,
@@ -28,7 +30,7 @@ AGENTS = {
 MAX_RETRIES = 1
 
 PLAN_PROMPT = """You are NETRA Core, a planner.
-Split the goal into 1 to 4 ordered steps. Each step uses one agent:
+Split the goal into 1 to 6 ordered steps. Each step uses one agent:
 - research: find and summarize information from the web
 - code: write, run and debug Python code in a workspace
 - data: inspect, clean and analyze datasets or CSVs in the workspace
@@ -37,8 +39,9 @@ Split the goal into 1 to 4 ordered steps. Each step uses one agent:
 - deploy: prepare Dockerfiles, env templates, health checks, logs and rollbacks
 - security: scan the project for leaked secrets, risky code and unsafe tool access
 Use the fewest steps needed. Later steps can use earlier results.
+Independent steps that can run at the same time may share the same integer "parallel_group".
 Reply with JSON only, a list like:
-[{{"agent": "research", "instruction": "..."}}]
+[{{"agent": "research", "instruction": "...", "parallel_group": 1}}]
 
 Goal: {task}"""
 
@@ -74,7 +77,7 @@ def make_plan(task: str) -> list[dict]:
         and s.get("agent") in AGENTS
         and s.get("instruction")
     ]
-    return valid[:4] or [{"agent": "research", "instruction": task}]
+    return valid[:6] or [{"agent": "research", "instruction": task}]
 
 
 def _check_code(steps) -> list[str]:
@@ -134,7 +137,11 @@ def _run_once(name: str, instruction: str):
     """Run one agent once. Return (answer, evidence, problems, res)."""
     module = AGENTS[name]
     try:
-        out = module.run(TaskState(task=instruction))
+        chosen_tier = predict_tier(instruction)["tier"]
+    except Exception:
+        chosen_tier = "balanced"
+    try:
+        out = module.run(TaskState(task=instruction, tier=chosen_tier))
     except Exception as e:
         return "", "", [f"agent crashed: {e}"], None
     res = module._agent.last_result
@@ -200,34 +207,88 @@ def _run_step(name: str, instruction: str) -> dict:
     }
 
 
-def run_plan(task: str) -> dict:
-    """Plan, run each step with self-checks, then merge into a final answer."""
+def _group_stages(plan: list[dict]) -> list[list[tuple[int, dict]]]:
+    """Group plan steps into sequential stages by parallel_group."""
+    stages: list[list[tuple[int, dict]]] = []
+    by_group: dict[int, list[tuple[int, dict]]] = {}
+    next_seq = 1000
+    for idx, step in enumerate(plan, 1):
+        pg = step.get("parallel_group")
+        if isinstance(pg, int):
+            key = pg
+        else:
+            next_seq += 1
+            key = next_seq
+        if key not in by_group:
+            by_group[key] = []
+            stages.append(by_group[key])
+        by_group[key].append((idx, step))
+    return stages
+
+
+def _judge_claims(answer: str, evidence: str) -> list[str]:
+    """Run EvalAgent LLM-as-judge and return unsupported claim warnings if score < 4."""
+    if not evidence or not answer:
+        return []
+    try:
+        j = _judge(answer, evidence)
+        if int(j.get("judge_score") or 5) < 4 and j.get("unsupported_claims"):
+            return [f"judge flagged unsupported claims: {j['unsupported_claims']}"]
+    except Exception:
+        pass
+    return []
+
+
+def run_plan(task: str, use_judge: bool = True) -> dict:
+    """Plan, run each stage (in parallel when grouped) with self-checks, then merge."""
     plan = make_plan(task)
     steps, structured_steps, context, all_evidence = [], [], "", ""
-    for i, step in enumerate(plan, 1):
-        instruction = step["instruction"]
-        if context:
-            instruction += "\n\nResults from earlier steps:\n" + context
-        print(f"[plan] step {i}: {step['agent']} -> {step['instruction'][:80]}")
-        r = _run_step(step["agent"], instruction)
-        status = "ok" if not r["problems"] else "FLAGGED"
-        steps.append(
-            {
-                "step": i,
-                "agent": step["agent"],
-                "instruction": step["instruction"],
-                "status": status,
-                "attempts": r["attempts"],
-                "problems": r["problems"],
-                "result": r["answer"],
-            }
-        )
-        structured_steps.append(r["structured"])
-        all_evidence += "\n" + r["evidence"]
-        body = r["answer"][:3000] or "(no answer produced)"
-        context += f"\nStep {i} ({step['agent']}) [{status}]: {body}\n"
-        if r["problems"]:
-            context += f"Problems: {r['problems']}\n"
+
+    for stage in _group_stages(plan):
+        stage_inputs = []
+        for idx, step in stage:
+            instruction = step["instruction"]
+            if context:
+                instruction += "\n\nResults from earlier steps:\n" + context
+            print(f"[plan] step {idx}: {step['agent']} -> {step['instruction'][:80]}")
+            stage_inputs.append((idx, step, instruction))
+
+        if len(stage_inputs) == 1:
+            idx, step, instruction = stage_inputs[0]
+            emit_progress("plan_step_start", {"step": idx, "agent": step["agent"]})
+            stage_results = [(idx, step, _run_step(step["agent"], instruction))]
+        else:
+            for idx, step, _ in stage_inputs:
+                emit_progress("plan_step_start", {"step": idx, "agent": step["agent"]})
+            with ThreadPoolExecutor(max_workers=min(len(stage_inputs), 3)) as pool:
+                futs = [
+                    (idx, step, pool.submit(_run_step, step["agent"], instruction))
+                    for idx, step, instruction in stage_inputs
+                ]
+                stage_results = [(idx, step, f.result()) for idx, step, f in futs]
+
+        for idx, step, r in stage_results:
+            status = "ok" if not r["problems"] else "FLAGGED"
+            emit_progress("plan_step_done", {"step": idx, "agent": step["agent"], "status": status})
+            steps.append(
+                {
+                    "step": idx,
+                    "agent": step["agent"],
+                    "instruction": step["instruction"],
+                    "status": status,
+                    "attempts": r["attempts"],
+                    "problems": r["problems"],
+                    "result": r["answer"],
+                }
+            )
+            structured_steps.append(r["structured"])
+            all_evidence += "\n" + r["evidence"]
+            body = r["answer"][:6000] or "(no answer produced)"
+            arts = [a.path for a in r["structured"].artifacts]
+            art_line = f"Artifacts produced: {arts}\n" if arts else ""
+            context += f"\nStep {idx} ({step['agent']}) [{status}]:\n{art_line}{body}\n"
+            if r["problems"]:
+                context += f"Problems: {r['problems']}\n"
 
     if len(steps) == 1:
         final = steps[0]["result"]
@@ -241,6 +302,8 @@ def run_plan(task: str) -> dict:
             final_problems.append(f"numbers not found in tool output: {nums}")
         if urls:
             final_problems.append(f"URLs not found in tool output: {urls}")
+        if use_judge:
+            final_problems.extend(_judge_claims(final, all_evidence))
     all_ok = not final_problems and all(s["status"] == "ok" for s in steps)
     if all_ok:
         try:

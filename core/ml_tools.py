@@ -117,6 +117,16 @@ def train_and_compare(path: str, target: str) -> str:
             "gradient_boosting": GradientBoostingRegressor(random_state=42),
         }
         scoring = "r2"
+    try:
+        import xgboost as xgb
+
+        models["xgboost"] = (
+            xgb.XGBClassifier(random_state=42, eval_metric="logloss")
+            if clf
+            else xgb.XGBRegressor(random_state=42)
+        )
+    except ImportError:
+        pass
 
     results, best_name, best_cv = {}, None, -np.inf
     for name, model in models.items():
@@ -192,4 +202,124 @@ def explain_model(path: str, target: str) -> str:
     ranked = sorted(
         zip(X_te.columns, res.importances_mean), key=lambda t: -t[1]
     )[:10]
-    return json.dumps({c: round(float(v), 4) for c, v in ranked})
+    out: dict = {c: round(float(v), 4) for c, v in ranked}
+    try:
+        import numpy as np
+        import shap
+
+        pre = model.named_steps["pre"]
+        est = model.named_steps["model"]
+        X_trans = pre.transform(X_te.iloc[:50])
+        if hasattr(X_trans, "toarray"):
+            X_trans = X_trans.toarray()
+        explainer = shap.Explainer(est, X_trans)
+        sv = explainer(X_trans)
+        vals = np.abs(sv.values).mean(axis=0)
+        if vals.ndim > 1:
+            vals = vals.mean(axis=-1)
+        names = list(pre.get_feature_names_out())
+        top_shap = sorted(zip(names, vals), key=lambda t: -float(t[1]))[:10]
+        out["shap_top"] = {n: round(float(v), 4) for n, v in top_shap}
+    except Exception:
+        pass
+    return json.dumps(out)
+
+
+def tune_best_model(path: str, target: str, n_iter: int = 8) -> str:
+    """Run RandomizedSearchCV on RandomForest and GradientBoosting, save the best
+    tuned pipeline, and report holdout metrics."""
+    import joblib
+    from sklearn.ensemble import (
+        GradientBoostingClassifier,
+        GradientBoostingRegressor,
+        RandomForestClassifier,
+        RandomForestRegressor,
+    )
+    from sklearn.metrics import accuracy_score, f1_score, r2_score
+    from sklearn.model_selection import RandomizedSearchCV
+    from sklearn.pipeline import Pipeline
+
+    X_tr, X_te, y_tr, y_te = _split(path, target)
+    clf = _is_classification(y_tr)
+    if clf:
+        candidates = {
+            "random_forest": (
+                RandomForestClassifier(random_state=42),
+                {"model__n_estimators": [50, 100, 200], "model__max_depth": [None, 5, 10]},
+            ),
+            "gradient_boosting": (
+                GradientBoostingClassifier(random_state=42),
+                {"model__n_estimators": [50, 100], "model__learning_rate": [0.05, 0.1, 0.2]},
+            ),
+        }
+        scoring = "f1_weighted"
+    else:
+        candidates = {
+            "random_forest": (
+                RandomForestRegressor(random_state=42),
+                {"model__n_estimators": [50, 100, 200], "model__max_depth": [None, 5, 10]},
+            ),
+            "gradient_boosting": (
+                GradientBoostingRegressor(random_state=42),
+                {"model__n_estimators": [50, 100], "model__learning_rate": [0.05, 0.1, 0.2]},
+            ),
+        }
+        scoring = "r2"
+
+    best_score, best_name, best_est, best_params = -1e9, None, None, {}
+    for name, (est, grid) in candidates.items():
+        pipe = Pipeline([("pre", _preprocessor(X_tr)), ("model", est)])
+        search = RandomizedSearchCV(
+            pipe,
+            grid,
+            n_iter=min(max(1, int(n_iter)), 6),
+            cv=3,
+            scoring=scoring,
+            random_state=42,
+        )
+        search.fit(X_tr, y_tr)
+        if float(search.best_score_) > best_score:
+            best_score = float(search.best_score_)
+            best_name = name
+            best_est = search.best_estimator_
+            best_params = search.best_params_
+
+    if best_est is None:
+        return json.dumps({"error": "tuning failed"})
+    pred = best_est.predict(X_te)
+    holdout = (
+        {
+            "f1_weighted": round(float(f1_score(y_te, pred, average="weighted")), 4),
+            "accuracy": round(float(accuracy_score(y_te, pred)), 4),
+        }
+        if clf
+        else {"r2": round(float(r2_score(y_te, pred)), 4)}
+    )
+    MODEL_PATH.parent.mkdir(parents=True, exist_ok=True)
+    joblib.dump(best_est, MODEL_PATH)
+    return json.dumps(
+        {
+            "best_model": best_name,
+            "best_params": best_params,
+            "cv_score": round(best_score, 4),
+            "holdout": holdout,
+            "saved_to": "models/best_model.joblib",
+        }
+    )
+
+
+def predict_with_model(path: str, output_path: str = "predictions.csv") -> str:
+    """Run batch inference using saved best_model.joblib on a CSV in workspace/."""
+    import joblib
+
+    if not MODEL_PATH.exists():
+        return "Error: no saved model. Run train_and_compare or tune_best_model first."
+    df = _load(path)
+    model = joblib.load(MODEL_PATH)
+    preds = model.predict(df)
+    out_df = df.copy()
+    out_df["prediction"] = preds
+    dest = _safe(output_path)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    out_df.to_csv(dest, index=False)
+    return json.dumps({"output_file": output_path, "rows": len(out_df)})

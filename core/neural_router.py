@@ -131,6 +131,10 @@ WORKFLOW_SEEDS: list[tuple[str, list[str]]] = [
     ("inspect customer.csv, train churn model, audit security, and prepare Dockerfile", ["data", "ml", "security", "deploy"]),
     ("clean data.csv, train model, build python API, and prepare deployment", ["data", "ml", "code", "deploy"]),
     ("extract text from invoice.pdf and summarize key findings", ["vision", "research"]),
+    ("analyze chart.png, inspect data.csv, and train a forecasting model", ["vision", "data", "ml"]),
+    ("research security best practices and audit the codebase for secrets", ["research", "security"]),
+    ("refactor app.py, scan for AST vulnerabilities, and write docker-compose.yml", ["code", "security", "deploy"]),
+    ("profile dataset.csv, engineer features, tune random forest, and audit security", ["data", "ml", "security"]),
 ]
 
 
@@ -155,8 +159,19 @@ def _is_sensitive(text: str, agents: list[str]) -> int:
     return 0
 
 
+def _target_tier(text: str, agents: list[str]) -> str:
+    low = text.lower()
+    if len(agents) >= 2 or any(
+        w in low for w in ("tune", "hyperparameter", "refactor", "middleware", "architecture", "production", "before deploying")
+    ):
+        return "pro"
+    if any(w in low for w in ("list ", "what is ", "summarize ", "health", "who invented", "explain ")):
+        return "fast"
+    return "balanced"
+
+
 def train_router(extra_samples: list[tuple[str, str]] | None = None) -> dict:
-    """Train all 3 heads of the Neural Orchestrator and save to memory/router_brain.joblib."""
+    """Train all 4 heads of the Neural Orchestrator and save to memory/router_brain.joblib."""
     global _CACHE
     import joblib
     import numpy as np
@@ -177,7 +192,8 @@ def train_router(extra_samples: list[tuple[str, str]] | None = None) -> dict:
                 MLPClassifier(
                     hidden_layer_sizes=(64,),
                     alpha=0.5,
-                    max_iter=500,
+                    max_iter=1000,
+                    tol=1e-3,
                     random_state=42,
                 ),
             ),
@@ -198,18 +214,30 @@ def train_router(extra_samples: list[tuple[str, str]] | None = None) -> dict:
     )
     wf_features = _make_features()
     X_wf = wf_features.fit_transform(wf_texts)
-    wf_mlp = MLPClassifier(hidden_layer_sizes=(64, 32), max_iter=450, random_state=42)
+    wf_mlp = MLPClassifier(hidden_layer_sizes=(64, 32), alpha=0.3, max_iter=1000, tol=1e-3, random_state=42)
     wf_mlp.fit(X_wf, Y_wf)
 
-    # Head 3: Risk / approval predictor
+    # Head 3: Risk / approval predictor + 5-fold CV
     y_risk = np.array([_is_sensitive(t, ags) for t, ags in wf_pairs], dtype=int)
     risk_pipe = Pipeline(
         [
             ("features", _make_features()),
-            ("mlp", MLPClassifier(hidden_layer_sizes=(32,), max_iter=350, random_state=42)),
+            ("mlp", MLPClassifier(hidden_layer_sizes=(32,), alpha=0.5, max_iter=1000, tol=1e-3, random_state=42)),
         ]
     )
+    risk_cv = float(cross_val_score(risk_pipe, wf_texts, y_risk, cv=cv, scoring="accuracy").mean())
     risk_pipe.fit(wf_texts, y_risk)
+
+    # Head 4: Compute tier predictor (fast | balanced | pro) + 5-fold CV
+    y_tier = [_target_tier(t, ags) for t, ags in wf_pairs]
+    tier_pipe = Pipeline(
+        [
+            ("features", _make_features()),
+            ("mlp", MLPClassifier(hidden_layer_sizes=(48,), alpha=0.5, max_iter=1000, tol=1e-3, random_state=42)),
+        ]
+    )
+    tier_cv = float(cross_val_score(tier_pipe, wf_texts, y_tier, cv=cv, scoring="accuracy").mean())
+    tier_pipe.fit(wf_texts, y_tier)
 
     BRAIN_PATH.parent.mkdir(exist_ok=True)
     payload = {
@@ -217,11 +245,14 @@ def train_router(extra_samples: list[tuple[str, str]] | None = None) -> dict:
         "wf_features": wf_features,
         "wf_mlp": wf_mlp,
         "risk_pipe": risk_pipe,
+        "tier_pipe": tier_pipe,
         "classes": list(router_pipe.classes_),
         "samples": len(samples),
         "workflow_samples": len(wf_pairs),
         "train_accuracy": round(train_acc, 4),
         "cv_accuracy": round(cv_acc, 4),
+        "risk_cv_accuracy": round(risk_cv, 4),
+        "tier_cv_accuracy": round(tier_cv, 4),
     }
     joblib.dump(payload, BRAIN_PATH)
     _CACHE = payload
@@ -232,6 +263,8 @@ def train_router(extra_samples: list[tuple[str, str]] | None = None) -> dict:
         "classes": payload["classes"],
         "train_accuracy": payload["train_accuracy"],
         "cv_accuracy": payload["cv_accuracy"],
+        "risk_cv_accuracy": payload["risk_cv_accuracy"],
+        "tier_cv_accuracy": payload["tier_cv_accuracy"],
     }
 
 
@@ -243,7 +276,7 @@ def _load_brain() -> dict:
         import joblib
 
         loaded = joblib.load(BRAIN_PATH)
-        if "wf_mlp" in loaded and "risk_pipe" in loaded:
+        if "wf_mlp" in loaded and "risk_pipe" in loaded and "tier_pipe" in loaded:
             _CACHE = loaded
             return _CACHE
     train_router()
@@ -267,7 +300,7 @@ def predict_agent(text: str, min_confidence: float = 0.45) -> tuple[str | None, 
 
 
 def predict_workflow(text: str, threshold: float = 0.65) -> list[dict] | None:
-    """Predict an ordered 1-4 step agent workflow locally with Head 2.
+    """Predict an ordered 1-6 step agent workflow locally with Head 2.
     Returns None if confidence is too low so the LLM planner can handle it."""
     if not text or not text.strip():
         return None
@@ -283,9 +316,22 @@ def predict_workflow(text: str, threshold: float = 0.65) -> list[dict] | None:
         return None
     if max(p for _, p in selected) < 0.75:
         return None
-    selected = sorted(selected, key=lambda x: -x[1])[:4]
+    selected = sorted(selected, key=lambda x: -x[1])[:6]
     ordered = [ag for ag in CANONICAL_ORDER if ag in {a for a, _ in selected}]
-    return [{"agent": ag, "instruction": text} for ag in ordered]
+    gatherers = {"research", "vision", "data"}
+    out = []
+    seq = 1
+    saw_gatherer = False
+    for ag in ordered:
+        if ag in gatherers:
+            out.append({"agent": ag, "instruction": text, "parallel_group": 1})
+            saw_gatherer = True
+        else:
+            if saw_gatherer and seq == 1:
+                seq = 2
+            out.append({"agent": ag, "instruction": text, "parallel_group": seq})
+            seq += 1
+    return out
 
 
 def predict_risk(text: str) -> dict:
@@ -301,16 +347,32 @@ def predict_risk(text: str) -> dict:
     }
 
 
+def predict_tier(text: str) -> dict:
+    """Predict the optimal LLM compute tier ('fast', 'balanced', 'pro') with Head 4."""
+    if not text or not text.strip():
+        return {"tier": "balanced", "confidence": 0.0}
+    brain = _load_brain()
+    pipe = brain["tier_pipe"]
+    probs = pipe.predict_proba([text])[0]
+    best_idx = int(probs.argmax())
+    return {
+        "tier": str(pipe.classes_[best_idx]),
+        "confidence": round(float(probs[best_idx]), 4),
+    }
+
+
 def predict_all(text: str) -> dict:
-    """Run all 3 Neural Orchestrator heads on a prompt."""
+    """Run all 4 Neural Orchestrator heads on a prompt."""
     agent, agent_conf = predict_agent(text)
     workflow = predict_workflow(text)
     risk = predict_risk(text)
+    tier = predict_tier(text)
     return {
         "agent": agent,
         "agent_confidence": agent_conf,
         "workflow": [s["agent"] for s in workflow] if workflow else None,
         "risk": risk,
+        "tier": tier,
     }
 
 
@@ -362,4 +424,6 @@ def brain_status() -> dict:
         "classes": brain.get("classes", []),
         "train_accuracy": brain.get("train_accuracy", 0.0),
         "cv_accuracy": brain.get("cv_accuracy", 0.0),
+        "risk_cv_accuracy": brain.get("risk_cv_accuracy", 0.0),
+        "tier_cv_accuracy": brain.get("tier_cv_accuracy", 0.0),
     }
