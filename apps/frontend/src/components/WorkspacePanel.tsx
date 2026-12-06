@@ -1,0 +1,335 @@
+import { useState } from 'react';
+import {
+  ArrowUpRight,
+  BookmarkPlus,
+  CheckCircle2,
+  Download,
+  FileText,
+  FolderOpen,
+  Loader2,
+  Play,
+  Trash2,
+  UploadCloud,
+  AlertTriangle,
+} from 'lucide-react';
+import {
+  netraApi,
+  type AgentId,
+  type PipelineNode,
+  type WorkflowTemplate,
+  type WorkspaceFileItem,
+} from '../lib/netra';
+
+type Props = {
+  prompt: string;
+  setPrompt: (v: string) => void;
+  mode: 'task' | 'plan';
+  setMode: (m: 'task' | 'plan') => void;
+  activeAgent: AgentId | 'core';
+  selectedPlugin: string | null;
+  running: boolean;
+  notice: string;
+  history: string[];
+  templates: WorkflowTemplate[];
+  pipeline: PipelineNode[];
+  resultText: string;
+  files: WorkspaceFileItem[];
+  onSubmit: () => void;
+  onRefreshTemplates: () => void;
+  onRefreshFiles: () => void;
+  onNotify: (msg: string) => void;
+};
+
+export function WorkspacePanel({
+  prompt,
+  setPrompt,
+  mode,
+  setMode,
+  activeAgent,
+  selectedPlugin,
+  running,
+  notice,
+  history,
+  templates,
+  pipeline,
+  resultText,
+  files,
+  onSubmit,
+  onRefreshTemplates,
+  onRefreshFiles,
+  onNotify,
+}: Props) {
+  const [tplName, setTplName] = useState('');
+  const [savingTpl, setSavingTpl] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  const [previewPath, setPreviewPath] = useState<string | null>(null);
+  const [previewText, setPreviewText] = useState<string>('');
+
+  async function handleSaveTemplate() {
+    const cleanPrompt = prompt.trim();
+    const name = tplName.trim() || cleanPrompt.slice(0, 32);
+    if (!cleanPrompt || !name) return;
+    setSavingTpl(true);
+    try {
+      await netraApi.saveTemplate(name, cleanPrompt, mode, selectedPlugin ? [selectedPlugin] : []);
+      setTplName('');
+      onRefreshTemplates();
+      onNotify(`Saved template "${name}".`);
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Failed to save template');
+    } finally {
+      setSavingTpl(false);
+    }
+  }
+
+  async function handleDeleteTemplate(id: string) {
+    try {
+      await netraApi.deleteTemplate(id);
+      onRefreshTemplates();
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Cannot delete template');
+    }
+  }
+
+  async function handleFilesUpload(fileList: FileList | null) {
+    if (!fileList || fileList.length === 0) return;
+    for (const file of Array.from(fileList)) {
+      try {
+        const buf = await file.arrayBuffer();
+        const bytes = new Uint8Array(buf);
+        let binary = '';
+        for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+        const b64 = window.btoa(binary);
+        await netraApi.uploadWorkspaceFile(file.name, b64);
+        onNotify(`Uploaded ${file.name} (${file.size} bytes)`);
+      } catch (err) {
+        onNotify(err instanceof Error ? err.message : `Upload failed for ${file.name}`);
+      }
+    }
+    onRefreshFiles();
+  }
+
+  async function openPreview(path: string) {
+    setPreviewPath(path);
+    setPreviewText('Loading…');
+    try {
+      const txt = await netraApi.fetchWorkspaceText(path);
+      setPreviewText(txt.slice(0, 6000));
+    } catch (err) {
+      setPreviewText(err instanceof Error ? err.message : 'Failed to preview file');
+    }
+  }
+
+  return (
+    <section className="alternate-panel workspace-layout">
+      <div className="eyebrow">03 / TASK INTERFACE & LIVE PIPELINE</div>
+      <h2>What should NETRA understand?</h2>
+      <p>
+        Target:{' '}
+        <strong className="accent-text">
+          {(selectedPlugin || activeAgent).toUpperCase()}
+        </strong>{' '}
+        · Choose single-agent <code>task</code> or multi-agent <code>plan</code> mode with live SSE pipeline tracking.
+      </p>
+
+      {/* Saved Workflow Templates Bar */}
+      <div className="templates-strip">
+        <div className="micro-label">WORKFLOW TEMPLATES</div>
+        <div className="templates-row">
+          {templates.map((tpl) => (
+            <div key={tpl.template_id} className="template-pill">
+              <button
+                className="template-apply"
+                onClick={() => {
+                  setPrompt(tpl.task);
+                  setMode(tpl.mode === 'task' ? 'task' : 'plan');
+                }}
+                title={tpl.task}
+              >
+                <Play size={11} />
+                <span>{tpl.name}</span>
+                <small>{tpl.mode}</small>
+              </button>
+              {!tpl.builtin && (
+                <button
+                  className="template-del"
+                  onClick={() => handleDeleteTemplate(tpl.template_id)}
+                  title="Delete template"
+                >
+                  <Trash2 size={11} />
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Directive Composer */}
+      <div className="command-box">
+        <div className="mode-toggle-row">
+          <div className="mode-pills">
+            <button
+              className={`mode-pill ${mode === 'plan' ? 'active' : ''}`}
+              onClick={() => setMode('plan')}
+            >
+              MULTI-AGENT PLAN
+            </button>
+            <button
+              className={`mode-pill ${mode === 'task' ? 'active' : ''}`}
+              onClick={() => setMode('task')}
+            >
+              DIRECT TASK
+            </button>
+          </div>
+          <div className="save-tpl-inline">
+            <input
+              value={tplName}
+              onChange={(e) => setTplName(e.target.value)}
+              placeholder="Template name…"
+            />
+            <button
+              className="btn-ghost"
+              onClick={handleSaveTemplate}
+              disabled={!prompt.trim() || savingTpl}
+              title="Save current prompt as template"
+            >
+              <BookmarkPlus size={13} /> SAVE
+            </button>
+          </div>
+        </div>
+        <textarea
+          value={prompt}
+          onChange={(e) => setPrompt(e.target.value)}
+          placeholder="Describe a goal, ask a question, or assign a multi-step task…"
+        />
+        <button className="send-button" onClick={onSubmit} disabled={!prompt.trim() || running}>
+          {running ? 'ROUTING…' : 'TRANSMIT'} <ArrowUpRight size={15} />
+        </button>
+      </div>
+
+      {notice && <p className="notice">{notice}</p>}
+
+      {/* Live Visual Pipeline */}
+      {pipeline.length > 0 && (
+        <div className="pipeline-panel">
+          <div className="micro-label">LIVE EXECUTION PIPELINE</div>
+          <div className="pipeline-nodes">
+            {pipeline.map((node) => (
+              <div key={`${node.step}-${node.agent}`} className={`pipe-node pipe-${node.status}`}>
+                <div className="pipe-head">
+                  <span className="pipe-step">0{node.step}</span>
+                  <span className="pipe-agent">{node.agent.toUpperCase()}</span>
+                  <span className="pipe-icon">
+                    {node.status === 'working' ? (
+                      <Loader2 size={13} className="spin-icon" />
+                    ) : node.status === 'ok' ? (
+                      <CheckCircle2 size={13} />
+                    ) : node.status === 'flagged' ? (
+                      <AlertTriangle size={13} />
+                    ) : null}
+                  </span>
+                </div>
+                <div className="pipe-task">{node.task}</div>
+                {node.summary && <div className="pipe-summary">{node.summary}</div>}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Result Output */}
+      {resultText && (
+        <div className="result-panel">
+          <div className="micro-label">EXECUTION OUTPUT</div>
+          <pre>{resultText}</pre>
+        </div>
+      )}
+
+      {/* Workspace Dropzone + File Explorer */}
+      <div className="workspace-split">
+        <div
+          className={`dropzone ${dragging ? 'is-dragging' : ''}`}
+          onDragOver={(e) => {
+            e.preventDefault();
+            setDragging(true);
+          }}
+          onDragLeave={() => setDragging(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setDragging(false);
+            handleFilesUpload(e.dataTransfer.files);
+          }}
+        >
+          <UploadCloud size={22} />
+          <b>Drop files into workspace/</b>
+          <small>CSV, Python, JSON, images, or PDFs (max 10 MB)</small>
+          <label className="btn-ghost upload-label">
+            BROWSE FILES
+            <input
+              type="file"
+              multiple
+              hidden
+              onChange={(e) => handleFilesUpload(e.target.files)}
+            />
+          </label>
+        </div>
+
+        <div className="files-card">
+          <div className="files-head">
+            <span className="micro-label">
+              <FolderOpen size={12} /> WORKSPACE ARTIFACTS ({files.length})
+            </span>
+            <button className="text-link" onClick={onRefreshFiles}>
+              REFRESH
+            </button>
+          </div>
+          <div className="files-list">
+            {files.length === 0 ? (
+              <div className="empty-state">Workspace is empty.</div>
+            ) : (
+              files.slice(0, 20).map((f) => (
+                <div key={f.path} className="file-row">
+                  <button className="file-name" onClick={() => openPreview(f.path)}>
+                    <FileText size={13} />
+                    <span>{f.path}</span>
+                  </button>
+                  <small>{(f.bytes / 1024).toFixed(1)} KB</small>
+                  <a
+                    className="icon-button"
+                    href={netraApi.workspaceFileUrl(f.path, true)}
+                    title="Download"
+                  >
+                    <Download size={13} />
+                  </a>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      </div>
+
+      {previewPath && (
+        <div className="result-panel">
+          <div className="files-head">
+            <span className="micro-label">PREVIEW · {previewPath}</span>
+            <button className="text-link" onClick={() => setPreviewPath(null)}>
+              CLOSE
+            </button>
+          </div>
+          <pre>{previewText}</pre>
+        </div>
+      )}
+
+      <div className="history-list">
+        <div className="micro-label">RECENT SIGNALS</div>
+        {history.map((line, i) => (
+          <div className="history-row" key={`${line}-${i}`}>
+            <span className="history-dot" />
+            <span>{line}</span>
+            <span className="history-time">{i === 0 ? 'JUST NOW' : 'LOGGED'}</span>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}

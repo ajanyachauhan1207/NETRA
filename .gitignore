@@ -4,3 +4,5 @@ __pycache__/
 workspace/
 logs/
 memory/
+apps/frontend/node_modules/
+apps/frontend/.env.local

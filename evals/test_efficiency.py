@@ -52,7 +52,7 @@ def main() -> None:
 
     # 5. Dashboard & metrics endpoints
     resp = dashboard()
-    results.append(("dashboard HTML served", "NETRA Control Center" in resp.body.decode("utf-8")))
+    results.append(("dashboard HTML served", "NETRA" in resp.body.decode("utf-8")))
     m = metrics()
     results.append(
         ("metrics returns expected keys", {"total_runs", "total_tokens", "avg_seconds", "by_agent"} <= set(m))

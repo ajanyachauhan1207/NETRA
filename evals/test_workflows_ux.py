@@ -43,8 +43,10 @@ def main() -> None:
             results.append(("DELETE /templates/{id} deletes custom", client.delete(f"/templates/{tid}").status_code == 200))
             results.append(("DELETE built-in returns 404", client.delete("/templates/builtin_dataset_audit").status_code == 404))
 
-    html = client.get("/").text
-    results.append(("dashboard renders templatesBar and pipelineCard", "templatesBar" in html and "pipelineCard" in html))
+    root_html = client.get("/").text
+    results.append(("root serves NETRA frontend", "NETRA" in root_html))
+    classic_html = client.get("/classic").text
+    results.append(("classic dashboard renders templatesBar and pipelineCard", "templatesBar" in classic_html and "pipelineCard" in classic_html))
 
     failed = 0
     for name, ok in results:

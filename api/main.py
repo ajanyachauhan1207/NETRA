@@ -15,6 +15,7 @@ from pathlib import Path
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Response, StreamingResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from core.config import get_settings
@@ -94,7 +95,8 @@ async def trace_and_timing(request: Request, call_next):
     response.headers["Content-Security-Policy"] = (
         "default-src 'self'; "
         "script-src 'self' 'unsafe-inline'; "
-        "style-src 'self' 'unsafe-inline'; "
+        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+        "font-src 'self' https://fonts.gstatic.com; "
         "img-src 'self' data: blob:; "
         "connect-src 'self'; "
         "frame-ancestors 'none'"
@@ -110,15 +112,30 @@ _require_admin = require_role("admin")
 
 
 _DASHBOARD = Path(__file__).resolve().parent.parent / "apps" / "web" / "index.html"
+_FRONTEND_DIST = Path(__file__).resolve().parent.parent / "apps" / "frontend" / "dist"
 _LOG_FILE = Path(__file__).resolve().parent.parent / "logs" / "runs.jsonl"
+
+if (_FRONTEND_DIST / "assets").is_dir():
+    app.mount("/assets", StaticFiles(directory=_FRONTEND_DIST / "assets"), name="frontend-assets")
 
 
 @app.get("/", response_class=HTMLResponse)
 def dashboard() -> HTMLResponse:
-    """Serve the NETRA Control Center dashboard."""
+    """Serve the NETRA Neural Iris frontend (or classic dashboard fallback)."""
+    spa_index = _FRONTEND_DIST / "index.html"
+    if spa_index.is_file():
+        return HTMLResponse(spa_index.read_text(encoding="utf-8"))
     if _DASHBOARD.is_file():
         return HTMLResponse(_DASHBOARD.read_text(encoding="utf-8"))
     return HTMLResponse("<h1>NETRA API</h1><p>Dashboard not found.</p>")
+
+
+@app.get("/classic", response_class=HTMLResponse)
+def classic_dashboard() -> HTMLResponse:
+    """Serve the classic single-file NETRA Control Center dashboard."""
+    if _DASHBOARD.is_file():
+        return HTMLResponse(_DASHBOARD.read_text(encoding="utf-8"))
+    return HTMLResponse("<h1>NETRA API</h1><p>Classic dashboard not found.</p>")
 
 
 @app.get("/health")
