@@ -222,3 +222,36 @@
 @keyframes pop-in{0%{transform:scale(.96);opacity:.7}100%{transform:scale(1);opacity:1}}
 
 @media(prefers-reduced-motion:reduce){.neural-field-canvas,.signal-bars i,.iris-panel::after,.identity-card::after,.signal-card::after,.pipe-node.pipe-working::after,.graph-svg line{animation:none!important}}
+
+
+/* Multi-Font Expressive Typography, 3D Depth & NeuralIris Mini-Game HUD */
+:root{font-family:'Space Grotesk',sans-serif}
+.brand-word{font-family:'Syne',sans-serif;font-size:16px}
+.top-center,.micro-label,.eyebrow,.card-index,.panel-topline,.iris-label,.iris-state,.signal-caption,.signal-footer,.agent-number,.agent-info small,.rail-version,.environment-pill,.text-link,.footer,.history-time{font-family:'JetBrains Mono',monospace}
+.main-stage{perspective:1400px}
+.stage-3d-wrap{transform-style:preserve-3d;will-change:transform}
+.stage-heading h1{font-family:'Syne',sans-serif;font-size:clamp(38px,4.8vw,64px);letter-spacing:-.04em}
+.stage-heading h1 em{font-family:'Cormorant Garamond',serif;font-style:italic;font-weight:600;font-size:1.14em;color:var(--accent)}
+.stage-subtitle{font-size:14px;letter-spacing:.01em}
+.section-heading h2,.alternate-panel h2{font-family:'Syne',sans-serif;letter-spacing:-.03em}
+.identity-card h3{font-family:'Cormorant Garamond',serif;font-size:29px;font-weight:600}
+.signal-value{font-family:'Syne',sans-serif;font-size:44px}
+.agent-info b{font-family:'Syne',sans-serif;font-size:12px}
+
+.tilt-3d{transform-style:preserve-3d;transition:transform .18s ease-out,border-color .35s,box-shadow .35s}
+.hero-grid{perspective:1200px}
+.identity-card,.signal-card{transition:transform .28s cubic-bezier(.22,1,.36,1),border-color .28s,box-shadow .28s}
+.identity-card:hover,.signal-card:hover{transform:translateY(-4px) rotateX(3deg) rotateY(-3deg);border-color:rgba(var(--accent-rgb),.38);box-shadow:0 22px 50px rgba(var(--accent-rgb),.1)}
+
+.iris-stage{perspective:950px;transform-style:preserve-3d}
+.iris-eye.iris-3d-layer{width:246px;height:246px;transform-style:preserve-3d;box-shadow:0 0 60px rgba(var(--accent-rgb),.22),inset 0 0 28px #000}
+.iris-neural-canvas{position:absolute;inset:0;width:100%;height:100%;border-radius:50%;cursor:crosshair;z-index:1}
+.iris-pupil{z-index:2;pointer-events:none;box-shadow:0 0 30px rgba(var(--accent-rgb),.55),inset 0 0 18px #000}
+.iris-ring{pointer-events:none}
+.iris-scan{pointer-events:none}
+
+.iris-game-hud{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.hud-pill,.hud-btn{display:inline-flex;align-items:center;gap:5px;border:1px solid rgba(var(--accent-rgb),.35);background:rgba(var(--accent-rgb),.09);color:var(--accent);border-radius:999px;padding:3px 9px;font:9px 'JetBrains Mono',monospace;letter-spacing:.08em}
+.hud-pill.muted-pill{border-color:#ffffff1f;background:#ffffff07;color:#9eb0ba}
+.hud-btn{cursor:pointer;background:rgba(var(--accent-rgb),.16);transition:.2s}
+.hud-btn:hover{transform:scale(1.05);background:var(--accent);color:#061013}

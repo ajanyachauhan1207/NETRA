@@ -39,6 +39,7 @@ import { AutomationsPanel } from './components/AutomationsPanel';
 import { CommandPalette } from './components/CommandPalette';
 import { MemoryPanel } from './components/MemoryPanel';
 import { NeuralField } from './components/NeuralField';
+import { NeuralIris } from './components/NeuralIris';
 import { SettingsModal } from './components/SettingsModal';
 import { SystemsPanel } from './components/SystemsPanel';
 import { WorkspacePanel } from './components/WorkspacePanel';
@@ -85,7 +86,6 @@ export default function App() {
   const [auditEntries, setAuditEntries] = useState<AuditEntry[]>([]);
   const [dockPrediction, setDockPrediction] = useState<RouterPrediction | null>(null);
   const [listening, setListening] = useState(false);
-  const [irisGaze, setIrisGaze] = useState({ x: 0, y: 0 });
 
   const streamCleanupRef = useRef<(() => void) | null>(null);
 
@@ -422,27 +422,27 @@ export default function App() {
             <h1>
               {view === 'overview' ? (
                 <>
-                  See beyond<span>.</span>
+                  See <em>beyond</em><span>.</span>
                 </>
               ) : view === 'agents' ? (
                 <>
-                  The agent field<span>.</span>
+                  The <em>agent</em> field<span>.</span>
                 </>
               ) : view === 'workspace' ? (
                 <>
-                  Enter a directive<span>.</span>
+                  Enter a <em>directive</em><span>.</span>
                 </>
               ) : view === 'memory' ? (
                 <>
-                  Collective memory<span>.</span>
+                  Collective <em>memory</em><span>.</span>
                 </>
               ) : view === 'automations' ? (
                 <>
-                  Autonomous triggers<span>.</span>
+                  Autonomous <em>triggers</em><span>.</span>
                 </>
               ) : (
                 <>
-                  System observability<span>.</span>
+                  System <em>observability</em><span>.</span>
                 </>
               )}
             </h1>
@@ -467,79 +467,18 @@ export default function App() {
 
         {(view === 'overview' || view === 'agents') && (
           <div className="hero-grid">
-            <div className="iris-panel">
-              <div className="panel-topline">
-                <span>01 / PERCEPTION CORE</span>
-                <span className="panel-live">
-                  <i /> {running ? 'PROCESSING' : apiStatus === 'online' ? 'LIVE LINK' : 'STANDBY'}
-                </span>
-              </div>
-              <div
-                className={`iris-stage ${running ? 'is-running' : ''} impulse-${impulse.kind}`}
-                style={{ '--impulse-color': impulse.color, '--impulse-rgb': impulse.glow } as React.CSSProperties}
-                onMouseMove={(e) => {
-                  const rect = e.currentTarget.getBoundingClientRect();
-                  const nx = ((e.clientX - rect.left) / rect.width - 0.5) * 16;
-                  const ny = ((e.clientY - rect.top) / rect.height - 0.5) * 16;
-                  setIrisGaze({ x: nx, y: ny });
-                }}
-                onMouseLeave={() => setIrisGaze({ x: 0, y: 0 })}
-              >
-                <div className="orbit orbit-a" />
-                <div className="orbit orbit-b" />
-                <div className="orbit orbit-c" />
-                <div className="orbit-tick tick-one" />
-                <div className="orbit-tick tick-two" />
-                <div className="orbit-tick tick-three" />
-                <div className="orbit-tick tick-four" />
-                <div className="iris-halo" />
-                <div className="neural-burst" key={impulse.key} aria-hidden="true">
-                  {Array.from({ length: 12 }, (_, i) => (
-                    <i
-                      key={i}
-                      style={{ '--ray': `${i * 30}deg`, '--delay': `${(i % 4) * 55}ms` } as React.CSSProperties}
-                    />
-                  ))}
-                </div>
-                <div className="iris-eye">
-                  <div className="iris-radial" />
-                  <div className="iris-ring ring-outer" />
-                  <div className="iris-ring ring-inner" />
-                  <div
-                    className="iris-pupil"
-                    style={{ transform: `translate(${irisGaze.x.toFixed(1)}px, ${irisGaze.y.toFixed(1)}px)` }}
-                  >
-                    <div className="pupil-glint" />
-                  </div>
-                  <div className="iris-scan" />
-                  <div className="iris-neuron-stream" />
-                  <div className="iris-neuron-stream stream-two" />
-                </div>
-                <div className="impulse-wave wave-one" key={`w1-${impulse.key}`} />
-                <div className="impulse-wave wave-two" key={`w2-${impulse.key}`} />
-                <div className="impulse-wave wave-three" key={`w3-${impulse.key}`} />
-                <div className="crosshair crosshair-h" />
-                <div className="crosshair crosshair-v" />
-                <div className="iris-label label-left">
-                  <span>PERCEPTION</span>
-                  <b>{plugins.length} PLUGINS</b>
-                </div>
-                <div className="iris-label label-right">
-                  <span>FOCUS</span>
-                  <b>{activeName.toUpperCase()}</b>
-                </div>
-              </div>
-              <div className="iris-caption">
-                <div>
-                  <span className="micro-label">CENTRAL ORCHESTRATOR</span>
-                  <h2>{activeName}</h2>
-                  <p>{selected?.role ?? 'Neural Engine for Thinking, Research & Autonomy'}</p>
-                </div>
-                <div className="iris-state">
-                  <span className="state-dot" /> {running ? 'EXECUTING' : 'READY'}
-                </div>
-              </div>
-            </div>
+            <NeuralIris
+              accentColor={accent}
+              accentRgb={selected?.glow ?? '101,217,208'}
+              impulseColor={impulse.color}
+              impulseRgb={impulse.glow}
+              impulseKind={impulse.kind}
+              impulseKey={impulse.key}
+              running={running}
+              pluginsCount={plugins.length}
+              activeName={activeName}
+              onScorePulse={() => triggerImpulse(activeAgent, 'agent')}
+            />
 
             <div className="right-column">
               <div className="identity-card">
@@ -645,10 +584,11 @@ export default function App() {
         <AnimatePresence mode="wait">
           <motion.div
             key={view}
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -8 }}
-            transition={{ duration: 0.22, ease: 'easeOut' }}
+            className="stage-3d-wrap"
+            initial={{ opacity: 0, rotateX: 9, rotateY: -5, scale: 0.96, y: 20 }}
+            animate={{ opacity: 1, rotateX: 0, rotateY: 0, scale: 1, y: 0 }}
+            exit={{ opacity: 0, rotateX: -8, rotateY: 5, scale: 0.96, y: -16 }}
+            transition={{ duration: 0.34, ease: [0.22, 1, 0.36, 1] }}
           >
             {view === 'agents' && (
               <AgentSubdomains
