@@ -430,3 +430,50 @@
 .output-reader-main{border:1px solid rgba(255,255,255,.08);background:rgba(255,255,255,.02);border-radius:12px;padding:18px;overflow:auto}
 .output-reader-sources{border:1px solid rgba(255,255,255,.08);background:rgba(255,255,255,.02);border-radius:12px;padding:16px;overflow:auto}
 @media(max-width:860px){.output-reader-grid{grid-template-columns:1fr}}
+
+
+/* User-Friendly Output Polish, History Tab, Attachments, Model Select & Guide Modal */
+.hud-right-panel{width:390px}
+.hud-tabs-4{grid-template-columns:repeat(4,1fr)}
+.hud-answer-header{border:1px solid rgba(56,189,248,.16);background:rgba(0,217,255,.05);border-radius:10px;padding:10px 12px;margin-bottom:8px}
+.hud-answer-q{font:600 12.5px/1.35 'Space Grotesk',sans-serif;color:#f0f8fc;margin-bottom:6px;word-break:break-word}
+.hud-answer-meta{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font:8.5px 'JetBrains Mono',monospace;color:#7ecae6}
+.hud-clean-output{max-height:290px}
+
+.hud-history-list{display:flex;flex-direction:column;gap:7px}
+.hud-history-card{display:flex;align-items:center;gap:8px;border:1px solid rgba(255,255,255,.09);background:rgba(255,255,255,.025);border-radius:10px;padding:9px 10px}
+.hud-history-card:hover{border-color:rgba(0,217,255,.38)}
+.hud-history-main{flex:1;min-width:0;border:0;background:none;text-align:left;cursor:pointer;display:flex;flex-direction:column;gap:3px}
+.hud-history-top{display:flex;align-items:center;gap:6px;font:8px 'JetBrains Mono',monospace}
+.hud-history-tier{color:#fcd34d}
+.hud-history-top small{margin-left:auto;color:#688092}
+.hud-history-main b{font-size:11.5px;color:#e6f2f8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hud-history-main p{margin:0;font-size:10px;color:#7e95a6;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+.hud-command-wrap{width:min(820px,100%)}
+.hud-command-top-row{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:6px}
+.hud-attach-chip{display:inline-flex;align-items:center;gap:5px;padding:4px 9px;border-radius:999px;border:1px solid rgba(56,189,248,.35);background:rgba(4,14,24,.82);font:9px 'JetBrains Mono',monospace;color:#bfeaff}
+.hud-attach-chip button{border:0;background:none;color:#8ba3b5;cursor:pointer;display:grid;place-items:center;padding:0}
+.hud-attach-chip button:hover{color:#ef4444}
+.hud-command-bar.is-drag{border-color:#10b981;box-shadow:0 0 32px rgba(16,185,129,.35)}
+.hud-tier-select{border:1px solid rgba(251,191,36,.35);background:rgba(18,22,30,.92);color:#fcd34d;border-radius:8px;padding:6px 8px;font:9px 'JetBrains Mono',monospace;outline:0;cursor:pointer}
+
+.hud-guide-btn{display:inline-flex;align-items:center;gap:6px;padding:6px 11px;border-radius:8px;border:1px solid rgba(0,217,255,.35);background:rgba(0,217,255,.1);color:#7fe6ff;font:9px 'JetBrains Mono',monospace;cursor:pointer;transition:.2s}
+.hud-guide-btn:hover{background:rgba(0,217,255,.22);color:#fff}
+.pill-sub{opacity:.65;font-size:7.5px}
+
+.guide-modal{width:min(860px,95vw);max-height:86vh;overflow:auto;border:1px solid rgba(56,189,248,.28);background:#070e17f5;backdrop-filter:blur(22px);border-radius:16px;padding:22px;box-shadow:0 32px 100px #000}
+.guide-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:16px}
+.guide-card{border:1px solid rgba(255,255,255,.09);background:rgba(255,255,255,.025);border-radius:12px;padding:15px}
+.guide-card-head{display:flex;align-items:center;gap:8px;font-size:13px;color:#8be5ff;margin-bottom:10px}
+.guide-card ul{margin:0;padding-left:16px;display:flex;flex-direction:column;gap:7px;font-size:11.5px;line-height:1.5;color:#bfd2df}
+.guide-card code{color:#7fe6ff}
+.guide-examples{display:flex;flex-direction:column;gap:8px}
+.guide-try-btn{display:flex;align-items:flex-start;gap:8px;border:1px solid rgba(56,189,248,.22);background:rgba(0,217,255,.06);border-radius:9px;padding:9px 10px;text-align:left;cursor:pointer;font-size:11px;line-height:1.4;color:#d6e8f4}
+.guide-try-btn:hover{border-color:#00d9ff;background:rgba(0,217,255,.14)}
+.guide-try-btn svg{flex-shrink:0;margin-top:2px;color:#00d9ff}
+
+.fmt-quote{margin:6px 0;padding:6px 10px;border-left:2px solid #00d9ff;background:rgba(0,217,255,.05);color:#b9d3e3;font-size:11.5px}
+.fmt-table-row{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:8px;padding:5px 8px;border-bottom:1px solid rgba(255,255,255,.08);font-size:11px}
+
+@media(max-width:860px){.guide-grid{grid-template-columns:1fr}}

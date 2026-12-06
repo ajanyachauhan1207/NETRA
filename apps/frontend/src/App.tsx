@@ -22,8 +22,9 @@ import {
   type WorkspaceFileItem,
 } from './lib/netra';
 import { EyeScene } from './components/Eye/EyeScene';
-import { ActivityPanel } from './components/HUD/ActivityPanel';
+import { ActivityPanel, type HistoryEntry } from './components/HUD/ActivityPanel';
 import { CommandBar, type CommandMode, type ModelTier } from './components/HUD/CommandBar';
+import { GuideModal } from './components/HUD/GuideModal';
 import { ModuleNav, NETRA_MODULES, type ModuleDef } from './components/HUD/ModuleNav';
 import { OutputRenderer } from './components/HUD/OutputRenderer';
 import { TopBar } from './components/HUD/TopBar';
@@ -57,7 +58,20 @@ export default function App() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [outputModalOpen, setOutputModalOpen] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
   const [notice, setNotice] = useState('');
+  const [attachedFiles, setAttachedFiles] = useState<string[]>([]);
+  const [uploading, setUploading] = useState(false);
+  const [lastPrompt, setLastPrompt] = useState('');
+  const [lastMeta, setLastMeta] = useState('');
+  const [history, setHistory] = useState<HistoryEntry[]>(() => {
+    try {
+      const raw = window.localStorage.getItem('netra_history_v1');
+      return raw ? (JSON.parse(raw) as HistoryEntry[]) : [];
+    } catch {
+      return [];
+    }
+  });
 
   const [plugins, setPlugins] = useState<PluginInfo[]>([]);
   const [templates, setTemplates] = useState<WorkflowTemplate[]>([]);
@@ -230,14 +244,62 @@ export default function App() {
     }
   }
 
-  async function executeDirective(overridePrompt?: string, overrideMode?: CommandMode) {
-    const value = (overridePrompt ?? prompt).trim();
-    if (!value) return;
+  function pushHistory(entry: Omit<HistoryEntry, 'id' | 'timestamp'>) {
+    const full: HistoryEntry = {
+      ...entry,
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      timestamp: new Date().toISOString(),
+    };
+    setHistory((prev) => {
+      const next = [full, ...prev].slice(0, 30);
+      try {
+        window.localStorage.setItem('netra_history_v1', JSON.stringify(next));
+      } catch {
+        // ignore storage quota
+      }
+      return next;
+    });
+  }
+
+  async function handleAttachFiles(fileList: FileList | null) {
+    if (!fileList || fileList.length === 0) return;
+    setUploading(true);
+    for (const file of Array.from(fileList)) {
+      try {
+        const buf = await file.arrayBuffer();
+        const bytes = new Uint8Array(buf);
+        let binary = '';
+        for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+        const res = await netraApi.uploadWorkspaceFile(file.name, window.btoa(binary));
+        setAttachedFiles((prev) => (prev.includes(res.path) ? prev : [...prev, res.path]));
+        setNotice(`Attached ${res.path} (${file.size} bytes)`);
+      } catch (err) {
+        setNotice(err instanceof Error ? err.message : `Upload failed for ${file.name}`);
+      }
+    }
+    setUploading(false);
+    refreshAll();
+  }
+
+  async function executeDirective(
+    overridePrompt?: string,
+    overrideMode?: CommandMode,
+    overrideTier?: ModelTier
+  ) {
+    const rawValue = (overridePrompt ?? prompt).trim();
+    if (!rawValue) return;
     const runMode = overrideMode ?? mode;
+    const runTier = overrideTier ?? tier;
     const target = selectedPlugin || activeModule.agent;
+    const value =
+      attachedFiles.length > 0 && runMode !== 'search'
+        ? `${rawValue}\n\n[Attached workspace files: ${attachedFiles.map((f) => `workspace/${f}`).join(', ')}]`
+        : rawValue;
 
     setResultText('');
     setSearchSources([]);
+    setLastPrompt(rawValue);
+    setLastMeta(`${runMode.toUpperCase()} · ${runTier.toUpperCase()} · ${activeModule.label}`);
     setNotice('');
 
     if (runMode === 'search') {
@@ -245,16 +307,26 @@ export default function App() {
         type: 'AI_ANALYZING',
         module: activeModule.id,
         intensity: 1.25,
-        message: `Searching web & memory: "${value.slice(0, 44)}${value.length > 44 ? '…' : ''}"`,
+        message: `Searching web & memory: "${rawValue.slice(0, 44)}${rawValue.length > 44 ? '…' : ''}"`,
       });
       try {
-        const res = await netraApi.searchEngine(value, tier);
-        setResultText(res.answer || 'No results returned.');
-        setSearchSources(res.sources || []);
+        const res = await netraApi.searchEngine(rawValue, runTier);
+        const ans = res.answer || 'No results returned.';
+        const srcs = res.sources || [];
+        setResultText(ans);
+        setSearchSources(srcs);
+        pushHistory({
+          prompt: rawValue,
+          mode: 'search',
+          tier: runTier,
+          moduleLabel: activeModule.label,
+          answer: ans,
+          sources: srcs,
+        });
         netraEventBridge.emit({
           type: 'AI_SUCCESS',
           module: activeModule.id,
-          message: `Search complete · ${res.sources?.length ?? 0} sources cited (${tier})`,
+          message: `Search complete · ${srcs.length} sources cited (${runTier})`,
         });
         setPrompt('');
         window.setTimeout(() => {
@@ -272,13 +344,22 @@ export default function App() {
       type: 'AI_PROCESSING',
       module: activeModule.id,
       intensity: 1.2,
-      message: `Processing (${tier}): "${value.slice(0, 48)}${value.length > 48 ? '…' : ''}"`,
+      message: `Processing (${runTier}): "${rawValue.slice(0, 48)}${rawValue.length > 48 ? '…' : ''}"`,
     });
 
     if (runMode === 'task' || target) {
       try {
-        const res = await netraApi.runTask(value, target, tier);
-        setResultText(res.result || JSON.stringify(res, null, 2));
+        const res = await netraApi.runTask(value, target, runTier);
+        const ans = res.result || JSON.stringify(res, null, 2);
+        setResultText(ans);
+        pushHistory({
+          prompt: rawValue,
+          mode: 'task',
+          tier: runTier,
+          moduleLabel: res.agent || activeModule.label,
+          answer: ans,
+          sources: [],
+        });
         netraEventBridge.emit({
           type: 'AI_SUCCESS',
           module: activeModule.id,
@@ -288,6 +369,7 @@ export default function App() {
               : `Completed via ${res.agent}`,
         });
         setPrompt('');
+        setAttachedFiles([]);
         refreshAll();
         window.setTimeout(() => {
           netraEventBridge.emit({ type: 'AI_IDLE', message: 'Standing by' });
@@ -340,7 +422,17 @@ export default function App() {
         onUpdate(updated) {
           if (updated.status === 'completed') {
             const resObj = updated.result as Record<string, unknown> | undefined;
-            setResultText(String(resObj?.final_answer || JSON.stringify(resObj, null, 2)));
+            const ans = String(resObj?.final_answer || JSON.stringify(resObj, null, 2));
+            setResultText(ans);
+            pushHistory({
+              prompt: rawValue,
+              mode: 'plan',
+              tier: runTier,
+              moduleLabel: 'Multi-Step Plan',
+              answer: ans,
+              sources: [],
+            });
+            setAttachedFiles([]);
             netraEventBridge.emit({
               type: 'AI_SUCCESS',
               module: activeModule.id,
@@ -406,6 +498,7 @@ export default function App() {
           apiStatus={apiStatus}
           animState={animState}
           pendingApprovals={pendingApprovals}
+          onOpenGuide={() => setGuideOpen(true)}
           onOpenSettings={() => setSettingsOpen(true)}
           onOpenSystem={() => {
             setActiveModule(NETRA_MODULES.find((m) => m.id === 'system')!);
@@ -423,10 +516,30 @@ export default function App() {
             activeModule={activeModule}
             animState={animState}
             currentOp={currentOp}
+            lastPrompt={lastPrompt}
+            lastMeta={lastMeta}
             pipeline={pipeline}
             events={events}
             resultText={resultText}
             searchSources={searchSources}
+            history={history}
+            onSelectHistory={(item) => {
+              setResultText(item.answer);
+              setSearchSources(item.sources);
+              setLastPrompt(item.prompt);
+              setLastMeta(`${item.mode.toUpperCase()} · ${item.tier.toUpperCase()} · ${item.moduleLabel}`);
+            }}
+            onRerunHistory={(item) => {
+              executeDirective(item.prompt, item.mode as CommandMode, item.tier as ModelTier);
+            }}
+            onClearHistory={() => {
+              setHistory([]);
+              try {
+                window.localStorage.removeItem('netra_history_v1');
+              } catch {
+                // ignore
+              }
+            }}
             onClearOutput={() => {
               setResultText('');
               setSearchSources([]);
@@ -460,6 +573,7 @@ export default function App() {
                 >
                   <i />
                   <span>{spec.name}</span>
+                  <small className="pill-sub">{spec.stateLabel.split('/')[0].trim()}</small>
                 </button>
               );
             })}
@@ -493,19 +607,21 @@ export default function App() {
             mode={mode}
             onChangeMode={setMode}
             tier={tier}
-            onCycleTier={() =>
-              setTier((t) => (t === 'fast' ? 'balanced' : t === 'balanced' ? 'pro' : 'fast'))
-            }
+            onChangeTier={setTier}
             listening={listening}
-          voiceAmp={voiceAmp}
-          onToggleVoice={async () => {
-            const ok = await toggleVoice();
-            if (!ok && !listening) {
-              setNotice('Microphone unavailable or permission denied.');
-            }
-          }}
-          prediction={dockPrediction}
-        />
+            voiceAmp={voiceAmp}
+            onToggleVoice={async () => {
+              const ok = await toggleVoice();
+              if (!ok && !listening) {
+                setNotice('Microphone unavailable or permission denied.');
+              }
+            }}
+            prediction={dockPrediction}
+            attachedFiles={attachedFiles}
+            uploading={uploading}
+            onAttachFiles={handleAttachFiles}
+            onRemoveAttachment={(path) => setAttachedFiles((prev) => prev.filter((p) => p !== path))}
+          />
         </div>
       </div>
 
@@ -634,6 +750,16 @@ export default function App() {
       )}
 
       <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} onSaved={refreshAll} />
+
+      <GuideModal
+        open={guideOpen}
+        onClose={() => setGuideOpen(false)}
+        onTryExample={(exPrompt, exMode, exTier) => {
+          setPrompt(exPrompt);
+          setMode(exMode);
+          if (exTier) setTier(exTier);
+        }}
+      />
 
       <CommandPalette
         open={paletteOpen}

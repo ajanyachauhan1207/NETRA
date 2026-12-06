@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
-import { Bell, Eye, Power, Settings2, Wifi, WifiOff } from 'lucide-react';
+import { Bell, BookOpen, Eye, Power, Settings2, Wifi, WifiOff } from 'lucide-react';
 import type { NetraAnimState } from '../../engine/ColorController';
 
 type Props = {
   apiStatus: 'checking' | 'online' | 'auth' | 'offline';
   animState: NetraAnimState;
   pendingApprovals: number;
+  onOpenGuide: () => void;
   onOpenSettings: () => void;
   onOpenSystem: () => void;
   onShutdown: () => void;
@@ -15,6 +16,7 @@ export function TopBar({
   apiStatus,
   animState,
   pendingApprovals,
+  onOpenGuide,
   onOpenSettings,
   onOpenSystem,
   onShutdown,
@@ -39,7 +41,6 @@ export function TopBar({
 
   return (
     <header className="hud-topbar hud-fade">
-      {/* Top-Left: NETRA Identity */}
       <div className="hud-brand">
         <div className="hud-logo-box">
           <Eye size={18} strokeWidth={1.7} />
@@ -52,13 +53,11 @@ export function TopBar({
         </div>
       </div>
 
-      {/* Top-Center: Live State Pill */}
       <div className="hud-state-banner">
         <span className={`state-led led-${animState}`} />
         <span>STATE: {animState.toUpperCase()}</span>
       </div>
 
-      {/* Top-Right: Connectivity, Health, Clock, Notifications, Settings */}
       <div className="hud-top-right">
         <div className="hud-chip">
           {apiStatus === 'offline' ? <WifiOff size={13} /> : <Wifi size={13} />}
@@ -68,6 +67,10 @@ export function TopBar({
           <span>HEALTH: {healthLabel}</span>
         </div>
         <div className="hud-chip hud-clock">{clock}</div>
+        <button className="hud-guide-btn" onClick={onOpenGuide} title="Open NETRA User Guide">
+          <BookOpen size={13} />
+          <span>USER GUIDE</span>
+        </button>
         <button
           className="hud-icon-btn"
           onClick={onOpenSystem}

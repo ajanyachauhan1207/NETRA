@@ -115,6 +115,27 @@ export function OutputRenderer({ text, sources = [] }: Props) {
               if (line.startsWith('# ')) {
                 return <h2 key={lIdx}>{renderInline(line.slice(2), sources)}</h2>;
               }
+              if (line.startsWith('> ')) {
+                return (
+                  <blockquote key={lIdx} className="fmt-quote">
+                    {renderInline(line.slice(2), sources)}
+                  </blockquote>
+                );
+              }
+              if (line.startsWith('|') && line.endsWith('|')) {
+                const cells = line
+                  .slice(1, -1)
+                  .split('|')
+                  .map((c) => c.trim());
+                if (cells.every((c) => /^[-:]+$/.test(c))) return null;
+                return (
+                  <div key={lIdx} className="fmt-table-row">
+                    {cells.map((cell, cIdx) => (
+                      <span key={cIdx}>{renderInline(cell, sources)}</span>
+                    ))}
+                  </div>
+                );
+              }
               if (/^[-*]\s+/.test(line.trimStart())) {
                 const content = line.trimStart().replace(/^[-*]\s+/, '');
                 return (

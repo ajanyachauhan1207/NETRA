@@ -21,15 +21,15 @@ export type ModuleDef = {
 };
 
 export const NETRA_MODULES: ModuleDef[] = [
-  { id: 'chat', label: 'Chat', subtitle: 'Core Orchestrator', agent: null, color: '#00d9ff', icon: MessageSquare },
-  { id: 'knowledge', label: 'Knowledge Engine', subtitle: 'Graph & Corpus', agent: 'research', color: '#38bdf8', icon: BookOpen },
-  { id: 'analysis', label: 'Analysis', subtitle: 'Data & Metrics', agent: 'data', color: '#a855f7', icon: BarChart3 },
-  { id: 'automation', label: 'Automation', subtitle: 'Schedules & Hooks', agent: null, color: '#fbbf24', icon: CalendarClock },
-  { id: 'vision', label: 'Vision', subtitle: 'Visual Perception', agent: 'vision', color: '#c084fc', icon: Eye },
-  { id: 'code', label: 'Code Assistant', subtitle: 'Build & Debug', agent: 'code', color: '#f59e0b', icon: Code2 },
-  { id: 'research', label: 'Research', subtitle: 'Deep Discovery', agent: 'research', color: '#60a5fa', icon: Cpu },
-  { id: 'memory', label: 'Memory', subtitle: 'Vector & Graph', agent: null, color: '#34d399', icon: Layers3 },
-  { id: 'system', label: 'System', subtitle: 'Router & Security', agent: 'security', color: '#f472b6', icon: Activity },
+  { id: 'chat', label: 'Smart Chat', subtitle: 'Auto-routes best agent', agent: null, color: '#00d9ff', icon: MessageSquare },
+  { id: 'research', label: 'Web Research', subtitle: 'Live web, arXiv & facts', agent: 'research', color: '#60a5fa', icon: Cpu },
+  { id: 'code', label: 'Code & Files', subtitle: 'Write, edit & run Python', agent: 'code', color: '#f59e0b', icon: Code2 },
+  { id: 'analysis', label: 'Data & Charts', subtitle: 'CSVs, stats & visuals', agent: 'data', color: '#a855f7', icon: BarChart3 },
+  { id: 'vision', label: 'Vision', subtitle: 'Analyze images & plots', agent: 'vision', color: '#c084fc', icon: Eye },
+  { id: 'knowledge', label: 'Knowledge Graph', subtitle: 'Entities & relationships', agent: 'research', color: '#38bdf8', icon: BookOpen },
+  { id: 'memory', label: 'Saved Memory', subtitle: 'Search past context', agent: null, color: '#34d399', icon: Layers3 },
+  { id: 'automation', label: 'Automations', subtitle: 'Schedules & webhooks', agent: null, color: '#fbbf24', icon: CalendarClock },
+  { id: 'system', label: 'Security & Admin', subtitle: 'Approvals, audit & router', agent: 'security', color: '#f472b6', icon: Activity },
 ];
 
 type Props = {
@@ -40,7 +40,7 @@ type Props = {
 export function ModuleNav({ activeModule, onSelectModule }: Props) {
   return (
     <aside className="hud-left-nav hud-fade" aria-label="AI Modules">
-      <div className="hud-section-label">MODULES</div>
+      <div className="hud-section-label">SPECIALIST MODELS</div>
       <div className="hud-nav-list">
         {NETRA_MODULES.map((mod) => {
           const Icon = mod.icon;
