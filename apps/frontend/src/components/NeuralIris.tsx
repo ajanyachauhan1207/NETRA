@@ -16,26 +16,22 @@ type Props = {
   onScorePulse?: () => void;
 };
 
-type SynapseNode = {
-  angle: number;
-  radius: number;
-  va: number;
-  vr: number;
-  phase: number;
-  isTarget?: boolean;
+type Tendril = {
+  baseAngle: number;
+  seed: number;
+  width: number;
+  isGoldArc: boolean;
+  isTargetArc: boolean;
+  energy: number;
 };
 
-type Spark = {
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
+type SurgeArc = {
+  angle: number;
   life: number;
-  color: string;
+  gold: boolean;
 };
 
 export function NeuralIris({
-  accentColor,
   accentRgb,
   impulseColor,
   impulseRgb,
@@ -52,73 +48,43 @@ export function NeuralIris({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   const [tilt, setTilt] = useState({ rx: 0, ry: 0, gx: 0, gy: 0 });
-  const [blinking, setBlinking] = useState(false);
   const [score, setScore] = useState(0);
   const [streak, setStreak] = useState(1);
   const [bestScore, setBestScore] = useState(0);
   const [challengeLeft, setChallengeLeft] = useState<number>(0);
 
   const accentRgbRef = useRef(accentRgb);
-  const accentColorRef = useRef(accentColor);
   const runningRef = useRef(running);
   const shockRef = useRef(0);
-  const sparksRef = useRef<Spark[]>([]);
-  const nodesRef = useRef<SynapseNode[]>([]);
+  const tendrilsRef = useRef<Tendril[]>([]);
+  const surgesRef = useRef<SurgeArc[]>([]);
 
   useEffect(() => {
     accentRgbRef.current = accentRgb;
-    accentColorRef.current = accentColor;
-  }, [accentRgb, accentColor]);
+  }, [accentRgb]);
 
   useEffect(() => {
     runningRef.current = running;
   }, [running]);
 
-  // Radial neural shockwave when switching models/agents
+  // Radial neural impulse surge when switching models/agents
   useEffect(() => {
     shockRef.current = 1;
+    for (const td of tendrilsRef.current) {
+      td.energy = 1;
+    }
   }, [impulseKey, accentRgb]);
 
-  // Typing in search bar fires micro-synapses inside the eye!
+  // Typing in search bar sends electric tendril surges inside the iris
   useEffect(() => {
     if (typingPulse === 0) return;
-    const cx = 170;
-    const cy = 170;
-    for (let i = 0; i < 4; i++) {
-      const a = Math.random() * Math.PI * 2;
-      const spd = 1.4 + Math.random() * 1.8;
-      sparksRef.current.push({
-        x: cx + Math.cos(a) * 34,
-        y: cy + Math.sin(a) * 34,
-        vx: Math.cos(a) * spd,
-        vy: Math.sin(a) * spd,
-        life: 0.85,
-        color: accentColorRef.current,
-      });
-    }
-    shockRef.current = Math.max(shockRef.current, 0.42);
+    surgesRef.current.push({
+      angle: Math.random() * Math.PI * 2,
+      life: 1,
+      gold: Math.random() > 0.5,
+    });
+    shockRef.current = Math.max(shockRef.current, 0.45);
   }, [typingPulse]);
-
-  // Natural autonomous eyelid blink (like the video reference)
-  useEffect(() => {
-    let timeoutId = 0;
-    let closeId = 0;
-    function scheduleBlink() {
-      const delay = 3600 + Math.random() * 2800;
-      timeoutId = window.setTimeout(() => {
-        setBlinking(true);
-        closeId = window.setTimeout(() => {
-          setBlinking(false);
-          scheduleBlink();
-        }, 190);
-      }, delay);
-    }
-    scheduleBlink();
-    return () => {
-      window.clearTimeout(timeoutId);
-      window.clearTimeout(closeId);
-    };
-  }, []);
 
   // Mini-game 20s challenge countdown
   useEffect(() => {
@@ -129,7 +95,7 @@ export function NeuralIris({
     return () => window.clearInterval(t);
   }, [challengeLeft]);
 
-  // High-DPI Internal Neural Network + Organic Macro Iris Stroma
+  // Bioluminescent Dendrite Tendrils + Macro Iris Crypts (no dot particles)
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -145,18 +111,56 @@ export function NeuralIris({
     const cy = size / 2;
     const maxR = size / 2 - 4;
 
-    if (nodesRef.current.length === 0) {
-      nodesRef.current = Array.from({ length: 56 }, (_, i) => ({
-        angle: (i / 56) * Math.PI * 2 + Math.random() * 0.2,
-        radius: 0.32 + Math.random() * 0.59,
-        va: (Math.random() - 0.5) * 0.0042,
-        vr: (Math.random() - 0.5) * 0.0011,
-        phase: Math.random() * Math.PI * 2,
-        isTarget: i % 14 === 0,
+    if (tendrilsRef.current.length === 0) {
+      tendrilsRef.current = Array.from({ length: 44 }, (_, i) => ({
+        baseAngle: (i / 44) * Math.PI * 2,
+        seed: i * 1.73 + 0.4,
+        width: i % 6 === 0 ? 1.85 : i % 3 === 0 ? 1.1 : 0.65,
+        isGoldArc: i % 7 === 0,
+        isTargetArc: i === 5 || i === 21 || i === 34,
+        energy: 0.3,
       }));
     }
 
     let raf = 0;
+
+    function drawDendrite(
+      angle: number,
+      seed: number,
+      t: number,
+      rStart: number,
+      rEnd: number,
+      steps: number,
+      amp: number,
+      strokeStyle: string,
+      lineWidth: number,
+      glowColor?: string
+    ) {
+      if (!ctx) return;
+      ctx.save();
+      if (glowColor) {
+        ctx.shadowColor = glowColor;
+        ctx.shadowBlur = 10;
+      }
+      ctx.strokeStyle = strokeStyle;
+      ctx.lineWidth = lineWidth;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      for (let s = 0; s <= steps; s++) {
+        const u = s / steps;
+        const r = rStart + (rEnd - rStart) * u;
+        const wave =
+          Math.sin(u * 9 + seed + t * 0.0014) * amp * u +
+          Math.cos(u * 17 - seed * 1.4 + t * 0.002) * (amp * 0.45) * u;
+        const a = angle + wave;
+        const x = cx + Math.cos(a) * r;
+        const y = cy + Math.sin(a) * r;
+        if (s === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
 
     function draw(t: number) {
       if (!ctx) return;
@@ -165,35 +169,37 @@ export function NeuralIris({
       const rgb = accentRgbRef.current;
       const shock = shockRef.current;
       shockRef.current = Math.max(0, shock * 0.945);
+      const speedMult = runningRef.current ? 2.1 : 1;
 
       ctx.save();
       ctx.beginPath();
       ctx.arc(cx, cy, maxR, 0, Math.PI * 2);
       ctx.clip();
 
-      // Deep 3D spherical iris base gradient
-      const bg = ctx.createRadialGradient(cx, cy, maxR * 0.18, cx, cy, maxR);
-      bg.addColorStop(0, '#04070b');
-      bg.addColorStop(0.38, `rgba(${rgb}, 0.22)`);
-      bg.addColorStop(0.75, `rgba(${rgb}, 0.11)`);
-      bg.addColorStop(1, '#020406');
+      // Deep oceanic/neural iris depth gradient
+      const bg = ctx.createRadialGradient(cx, cy, maxR * 0.16, cx, cy, maxR);
+      bg.addColorStop(0, '#020408');
+      bg.addColorStop(0.32, `rgba(${rgb}, 0.28)`);
+      bg.addColorStop(0.68, `rgba(${rgb}, 0.12)`);
+      bg.addColorStop(0.92, '#040811');
+      bg.addColorStop(1, '#010204');
       ctx.fillStyle = bg;
       ctx.fillRect(0, 0, size, size);
 
-      // 1. Dense macro iris stroma fibers & crypts
-      const fiberCount = 160;
+      // 1. Macro radial iris crypts & fibrous ridges (from video iris reference)
+      const fiberCount = 150;
       for (let i = 0; i < fiberCount; i++) {
-        const a = (i / fiberCount) * Math.PI * 2 + Math.sin(t * 0.00045 + i) * 0.012;
-        const inner = maxR * (0.27 + (i % 3) * 0.028);
-        const outer = maxR * (0.87 + ((i * 7) % 5) * 0.025);
-        const isGold = i % 5 === 0;
-        ctx.strokeStyle = isGold
-          ? `rgba(238, 192, 92, ${(0.22 + shock * 0.28).toFixed(3)})`
-          : `rgba(${rgb}, ${(0.16 + (i % 4) * 0.05 + shock * 0.24).toFixed(3)})`;
-        ctx.lineWidth = i % 4 === 0 ? 1.25 : 0.65;
+        const a = (i / fiberCount) * Math.PI * 2 + Math.sin(t * 0.0004 + i) * 0.01;
+        const inner = maxR * (0.26 + (i % 4) * 0.024);
+        const outer = maxR * (0.86 + ((i * 7) % 5) * 0.025);
+        ctx.strokeStyle =
+          i % 6 === 0
+            ? `rgba(225, 185, 110, ${(0.16 + shock * 0.24).toFixed(3)})`
+            : `rgba(${rgb}, ${(0.12 + (i % 5) * 0.035 + shock * 0.2).toFixed(3)})`;
+        ctx.lineWidth = i % 5 === 0 ? 1.1 : 0.55;
         ctx.beginPath();
         ctx.moveTo(cx + Math.cos(a) * inner, cy + Math.sin(a) * inner);
-        const midA = a + Math.sin(i * 1.9 + t * 0.001) * 0.045;
+        const midA = a + Math.sin(i * 1.7 + t * 0.0009 * speedMult) * 0.05;
         const midR = (inner + outer) * 0.52;
         ctx.quadraticCurveTo(
           cx + Math.cos(midA) * midR,
@@ -204,14 +210,14 @@ export function NeuralIris({
         ctx.stroke();
       }
 
-      // 2. Golden collarette ring around pupil
-      ctx.strokeStyle = `rgba(246, 200, 102, ${(0.42 + shock * 0.35).toFixed(3)})`;
-      ctx.lineWidth = 1.8;
+      // 2. Organic wavy collarette ring around pupil
+      ctx.strokeStyle = `rgba(246, 198, 98, ${(0.42 + shock * 0.35).toFixed(3)})`;
+      ctx.lineWidth = 1.6;
       ctx.beginPath();
-      for (let i = 0; i <= 72; i++) {
-        const a = (i / 72) * Math.PI * 2;
-        const wobble = Math.sin(a * 11 + t * 0.002) * 4.2;
-        const r = maxR * 0.4 + wobble;
+      for (let i = 0; i <= 80; i++) {
+        const a = (i / 80) * Math.PI * 2;
+        const wobble = Math.sin(a * 12 + t * 0.0018) * 4.5 + Math.cos(a * 7 - t * 0.0012) * 2.5;
+        const r = maxR * 0.38 + wobble;
         const x = cx + Math.cos(a) * r;
         const y = cy + Math.sin(a) * r;
         if (i === 0) ctx.moveTo(x, y);
@@ -220,58 +226,88 @@ export function NeuralIris({
       ctx.closePath();
       ctx.stroke();
 
-      // 3. Internal glowing Neural Network web
-      const nodes = nodesRef.current;
-      const speed = (runningRef.current ? 2.4 : 1) + shock * 2.6;
-      const coords = nodes.map((n) => {
-        n.angle += n.va * speed;
-        n.radius += n.vr;
-        if (n.radius < 0.32 || n.radius > 0.91) n.vr *= -1;
-        return {
-          x: cx + Math.cos(n.angle) * (n.radius * maxR),
-          y: cy + Math.sin(n.angle) * (n.radius * maxR),
-          node: n,
-        };
-      });
+      // 3. Bioluminescent sinuous neural tendrils & fiery golden filaments (from neural reference)
+      for (const td of tendrilsRef.current) {
+        td.energy = Math.max(0.25, td.energy * 0.96);
+        const pulse = 0.65 + 0.35 * Math.sin(t * 0.0025 * speedMult + td.seed);
+        const a = td.baseAngle + Math.sin(t * 0.0006 + td.seed) * 0.08;
 
-      for (let i = 0; i < coords.length; i++) {
-        for (let j = i + 1; j < coords.length; j++) {
-          const d = Math.hypot(coords[i].x - coords[j].x, coords[i].y - coords[j].y);
-          if (d < 54) {
-            const alpha = (1 - d / 54) * (0.45 + shock * 0.45);
-            ctx.strokeStyle = `rgba(${rgb}, ${alpha.toFixed(3)})`;
-            ctx.lineWidth = 0.9 + shock * 0.75;
-            ctx.beginPath();
-            ctx.moveTo(coords[i].x, coords[i].y);
-            ctx.lineTo(coords[j].x, coords[j].y);
-            ctx.stroke();
-          }
-        }
-      }
-
-      for (const c of coords) {
-        const pulse = 0.55 + 0.45 * Math.sin(t * 0.004 + c.node.phase);
-        if (c.node.isTarget) {
-          const tr = 5.4 + pulse * 2.4;
-          ctx.fillStyle = 'rgba(255, 218, 118, 0.98)';
-          ctx.beginPath();
-          ctx.arc(c.x, c.y, tr, 0, Math.PI * 2);
-          ctx.fill();
-
-          ctx.strokeStyle = 'rgba(255, 228, 150, 0.8)';
-          ctx.lineWidth = 1.3;
-          ctx.beginPath();
-          ctx.arc(c.x, c.y, tr + 4 + pulse * 2.8, 0, Math.PI * 2);
-          ctx.stroke();
+        if (td.isTargetArc) {
+          // Bright interactive golden lightning filament for the Synapse mini-game
+          drawDendrite(
+            a,
+            td.seed,
+            t * speedMult,
+            maxR * 0.31,
+            maxR * 0.93,
+            22,
+            0.22,
+            `rgba(255, 214, 102, ${(0.78 + pulse * 0.22).toFixed(3)})`,
+            2.4,
+            'rgba(255, 196, 70, 0.95)'
+          );
+        } else if (td.isGoldArc) {
+          drawDendrite(
+            a,
+            td.seed,
+            t * speedMult,
+            maxR * 0.34,
+            maxR * 0.88,
+            18,
+            0.18,
+            `rgba(248, 178, 86, ${(0.36 + td.energy * 0.35).toFixed(3)})`,
+            td.width,
+            'rgba(248, 178, 86, 0.55)'
+          );
         } else {
-          ctx.fillStyle = `rgba(${rgb}, ${(0.48 + pulse * 0.5).toFixed(3)})`;
-          ctx.beginPath();
-          ctx.arc(c.x, c.y, 1.8 + shock * 1.2, 0, Math.PI * 2);
-          ctx.fill();
+          drawDendrite(
+            a,
+            td.seed,
+            t * speedMult,
+            maxR * 0.29,
+            maxR * 0.95,
+            18,
+            0.16,
+            `rgba(${rgb}, ${(0.28 + pulse * 0.25 + shock * 0.4).toFixed(3)})`,
+            td.width,
+            shock > 0.3 ? `rgba(${rgb}, 0.7)` : undefined
+          );
+          // Secondary branching filament
+          drawDendrite(
+            a + 0.09,
+            td.seed + 2.1,
+            t * speedMult,
+            maxR * 0.5,
+            maxR * 0.94,
+            12,
+            0.13,
+            `rgba(${rgb}, ${(0.18 + shock * 0.3).toFixed(3)})`,
+            0.65
+          );
         }
       }
 
-      // 4. Radial neural impulse shockwave
+      // 4. Electric surge arcs from typing or clicks
+      surgesRef.current = surgesRef.current.filter((sg) => sg.life > 0.05);
+      for (const sg of surgesRef.current) {
+        sg.life *= 0.91;
+        drawDendrite(
+          sg.angle,
+          sg.angle * 5,
+          t * 1.8,
+          maxR * 0.28,
+          maxR * 0.95,
+          20,
+          0.26,
+          sg.gold
+            ? `rgba(255, 224, 128, ${sg.life.toFixed(3)})`
+            : `rgba(${rgb}, ${sg.life.toFixed(3)})`,
+          2.2 * sg.life,
+          sg.gold ? 'rgba(255, 200, 80, 0.9)' : `rgba(${rgb}, 0.9)`
+        );
+      }
+
+      // 5. Radial neural impulse shockwave when switching models/agents
       if (shock > 0.03) {
         const waveR = (1 - shock) * maxR * 1.08;
         ctx.strokeStyle = `rgba(${rgb}, ${(shock * 0.95).toFixed(3)})`;
@@ -279,20 +315,6 @@ export function NeuralIris({
         ctx.beginPath();
         ctx.arc(cx, cy, waveR, 0, Math.PI * 2);
         ctx.stroke();
-      }
-
-      // 5. Sparks
-      sparksRef.current = sparksRef.current.filter((sp) => sp.life > 0.04);
-      for (const sp of sparksRef.current) {
-        sp.x += sp.vx;
-        sp.y += sp.vy;
-        sp.life *= 0.9;
-        ctx.fillStyle = sp.color;
-        ctx.globalAlpha = sp.life;
-        ctx.beginPath();
-        ctx.arc(sp.x, sp.y, 2.4, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.globalAlpha = 1;
       }
 
       ctx.restore();
@@ -313,36 +335,25 @@ export function NeuralIris({
     const y = (e.clientY - rect.top) * scaleY;
     const cx = 170;
     const cy = 170;
-    const maxR = 166;
+    const clickAngle = Math.atan2(y - cy, x - cx);
 
+    // Check if click angle aligns with any glowing golden target tendril
     let hitTarget = false;
-    for (const n of nodesRef.current) {
-      if (!n.isTarget) continue;
-      const nx = cx + Math.cos(n.angle) * (n.radius * maxR);
-      const ny = cy + Math.sin(n.angle) * (n.radius * maxR);
-      if (Math.hypot(x - nx, y - ny) < 26) {
+    for (const td of tendrilsRef.current) {
+      if (!td.isTargetArc) continue;
+      let diff = Math.abs(((clickAngle - td.baseAngle + Math.PI * 3) % (Math.PI * 2)) - Math.PI);
+      if (diff < 0.34) {
         hitTarget = true;
-        n.isTarget = false;
-        const nextIdx = Math.floor(Math.random() * nodesRef.current.length);
-        nodesRef.current[nextIdx].isTarget = true;
+        td.isTargetArc = false;
+        const nextIdx = Math.floor(Math.random() * tendrilsRef.current.length);
+        tendrilsRef.current[nextIdx].isTargetArc = true;
         break;
       }
     }
 
-    for (let i = 0; i < (hitTarget ? 22 : 9); i++) {
-      const a = (i / (hitTarget ? 22 : 9)) * Math.PI * 2;
-      const spd = (hitTarget ? 3.2 : 1.7) + Math.random() * 2;
-      sparksRef.current.push({
-        x,
-        y,
-        vx: Math.cos(a) * spd,
-        vy: Math.sin(a) * spd,
-        life: 1,
-        color: hitTarget ? '#ffd978' : accentColor,
-      });
-    }
-
+    surgesRef.current.push({ angle: clickAngle, life: 1, gold: hitTarget });
     shockRef.current = 1;
+
     if (hitTarget) {
       const gained = 10 * streak;
       setScore((s) => {
@@ -364,7 +375,6 @@ export function NeuralIris({
     shockRef.current = 1;
   }
 
-  // When typing in the search bar, the eye looks down toward the command dock & dilates!
   const effectiveGx = isTyping ? tilt.gx * 0.4 : tilt.gx;
   const effectiveGy = isTyping ? 13 : tilt.gy;
   const effectiveRx = isTyping ? -7 : tilt.rx;
@@ -396,7 +406,7 @@ export function NeuralIris({
 
       <div
         ref={stageRef}
-        className={`iris-stage iris-stage-lg ${running ? 'is-running' : ''} ${blinking ? 'is-blinking' : ''} impulse-${impulseKind}`}
+        className={`iris-stage iris-stage-lg ${running ? 'is-running' : ''} impulse-${impulseKind}`}
         style={{ '--impulse-color': impulseColor, '--impulse-rgb': impulseRgb } as React.CSSProperties}
         onMouseMove={(e) => {
           const rect = e.currentTarget.getBoundingClientRect();
@@ -410,10 +420,6 @@ export function NeuralIris({
           });
         }}
         onMouseLeave={() => setTilt({ rx: 0, ry: 0, gx: 0, gy: 0 })}
-        onDoubleClick={() => {
-          setBlinking(true);
-          window.setTimeout(() => setBlinking(false), 200);
-        }}
       >
         <div className="orbit orbit-a" />
         <div className="orbit orbit-b" />
@@ -438,7 +444,7 @@ export function NeuralIris({
             ref={canvasRef}
             className="iris-neural-canvas"
             onClick={handleCanvasClick}
-            title="Click glowing gold synapses to score! Double-click stage to blink."
+            title="Click glowing golden neural filaments to score!"
           />
           <div className="iris-dome-gloss" />
           <div className="iris-ring ring-outer" />
@@ -452,8 +458,6 @@ export function NeuralIris({
             <div className="pupil-glint" />
           </div>
           <div className="iris-scan" />
-          <div className="eyelid eyelid-top" />
-          <div className="eyelid eyelid-bottom" />
         </div>
 
         <div className="impulse-wave wave-one" key={`w1-${impulseKey}`} />
@@ -464,7 +468,7 @@ export function NeuralIris({
 
         <div className="iris-label label-left">
           <span>SYNAPSE GAME</span>
-          <b>CLICK GOLD NODES</b>
+          <b>HIT GOLD FILAMENTS</b>
         </div>
         <div className="iris-label label-right">
           <span>PLUGINS · FOCUS</span>
@@ -480,10 +484,10 @@ export function NeuralIris({
           <h2>{activeName}</h2>
           <p>
             {challengeLeft > 0
-              ? `Synapse Challenge active (${challengeLeft}s left) — hit the golden neural nodes!`
+              ? `Synapse Challenge active (${challengeLeft}s left) — strike the golden neural filaments!`
               : isTyping
-                ? 'Eye locked onto your directive — neural pathways priming…'
-                : 'Click glowing gold nodes inside the iris or switch agents to fire a neural impulse.'}
+                ? 'Eye locked onto your directive — neural tendrils priming…'
+                : 'Strike glowing golden neural filaments inside the iris or switch agents to fire an impulse.'}
           </p>
         </div>
         <div className="iris-state">
