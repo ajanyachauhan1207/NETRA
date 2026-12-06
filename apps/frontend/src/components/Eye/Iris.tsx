@@ -11,14 +11,17 @@ export function Iris() {
   const uniforms = useMemo(
     () => ({
       uTime: { value: 0 },
-      uPrimary: { value: new THREE.Color('#38bdf8') },
-      uSecondary: { value: new THREE.Color('#1e3a5f') },
-      uAccent: { value: new THREE.Color('#d9a441') },
-      uIntensity: { value: 0.45 },
+      uPrimary: { value: new THREE.Color('#7dd3fc') },
+      uSecondary: { value: new THREE.Color('#1b3654') },
+      uAccent: { value: new THREE.Color('#e2a84b') },
+      uSilver: { value: new THREE.Color('#dbeafe') },
+      uIntensity: { value: 0.42 },
       uWaveProgress: { value: -1.0 },
       uWaveIntensity: { value: 0.0 },
       uPupilRadius: { value: 0.27 },
       uErrorMode: { value: 0.0 },
+      uNexusMix: { value: 0.0 },
+      uNeuralMix: { value: 1.0 },
       uReveal: { value: 1.0 },
     }),
     []
@@ -44,12 +47,15 @@ export function Iris() {
     if (!mat) return;
     const eng = sharedAnimationEngine;
     mat.uniforms.uTime.value = clock.getElapsedTime();
-    mat.uniforms.uPrimary.value.copy(eng.colors.primary);
-    mat.uniforms.uSecondary.value.copy(eng.colors.secondary);
-    mat.uniforms.uAccent.value.copy(eng.colors.accent);
-    mat.uniforms.uIntensity.value = eng.current.neuralIntensity;
-    mat.uniforms.uPupilRadius.value = 0.265 * eng.current.pupilScale;
-    mat.uniforms.uErrorMode.value = eng.currentState === 'error' ? 1.0 : 0.0;
+    mat.uniforms.uPrimary.value.copy(eng.iris.primary);
+    mat.uniforms.uSecondary.value.copy(eng.iris.secondary);
+    mat.uniforms.uAccent.value.copy(eng.iris.accent);
+    mat.uniforms.uSilver.value.copy(eng.iris.silver);
+    mat.uniforms.uIntensity.value = eng.iris.neuralIntensity;
+    mat.uniforms.uPupilRadius.value = 0.265 * eng.iris.pupilSize;
+    mat.uniforms.uErrorMode.value = eng.iris.activeDesign === 'ragnar' || eng.currentState === 'error' ? 1.0 : 0.0;
+    mat.uniforms.uNexusMix.value = eng.iris.nexusMix;
+    mat.uniforms.uNeuralMix.value = eng.iris.neuralMix;
     mat.uniforms.uReveal.value = eng.startupProgress * (1.0 - eng.closingProgress);
 
     const activeWave = eng.waves[eng.waves.length - 1];

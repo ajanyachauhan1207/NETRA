@@ -45,8 +45,9 @@ export function ImpulseSystem() {
 
     if (instRef.current) {
       const mat = instRef.current.material as THREE.MeshBasicMaterial;
-      mat.color.copy(eng.colors.primary);
-      mat.opacity = (0.35 + eng.current.neuralIntensity * 0.35) * reveal;
+      mat.color.copy(eng.iris.primary);
+      mat.opacity = (0.32 + eng.iris.neuralIntensity * 0.35) * reveal * eng.iris.neuralMix;
+      const activeCount = Math.floor(PARTICLE_COUNT * eng.iris.particleDensity);
 
       for (let i = 0; i < PARTICLE_COUNT; i++) {
         const s = seeds[i];
@@ -54,7 +55,7 @@ export function ImpulseSystem() {
         const bob = Math.sin(t * 1.4 + s.phase) * 0.08;
         const r = s.radius * (0.4 + 0.6 * reveal);
         dummy.position.set(Math.cos(s.angle) * r, Math.sin(s.angle) * r, s.z + bob);
-        const sc = s.size * (0.7 + eng.current.neuralIntensity * 0.45);
+        const sc = i < activeCount ? s.size * (0.7 + eng.iris.neuralIntensity * 0.45) : 0;
         dummy.scale.setScalar(sc);
         dummy.updateMatrix();
         instRef.current.setMatrixAt(i, dummy.matrix);

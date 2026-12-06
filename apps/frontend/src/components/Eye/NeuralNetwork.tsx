@@ -8,11 +8,14 @@ import { sharedAnimationEngine } from '../../engine/AnimationEngine';
 export function NeuralNetwork() {
   const matRef = useRef<THREE.ShaderMaterial | null>(null);
   const groupRef = useRef<THREE.Group | null>(null);
+  const nodesRef = useRef<THREE.InstancedMesh | null>(null);
+  const dummy = useMemo(() => new THREE.Object3D(), []);
 
-  // Build organic 3D branching dendrite pathways embedded inside the iris volume
-  const geometry = useMemo(() => {
+  // Build organic 3D branching dendrite pathways + junction nodes embedded inside the iris stroma
+  const { geometry, junctions } = useMemo(() => {
     const positions: number[] = [];
     const uvs: number[] = [];
+    const juncs: Array<{ x: number; y: number; z: number; phase: number }> = [];
 
     const trunks = 36;
     for (let t = 0; t < trunks; t++) {
@@ -20,7 +23,7 @@ export function NeuralNetwork() {
       const segments = 14;
       let prevX = Math.cos(baseAngle) * 0.42;
       let prevY = Math.sin(baseAngle) * 0.42;
-      let prevZ = 0.045;
+      let prevZ = 0.032;
 
       for (let s = 1; s <= segments; s++) {
         const u = s / segments;
@@ -30,12 +33,16 @@ export function NeuralNetwork() {
         const x = Math.cos(a) * r;
         const y = Math.sin(a) * r;
         const rn = r / 1.48;
-        const z = (rn * rn - 0.35) * 0.14 + 0.065;
+        // Recessed inside the iris stroma curvature (below cornea dome)
+        const z = (rn * rn - 0.35) * 0.14 + 0.045;
 
         positions.push(prevX, prevY, prevZ, x, y, z);
         uvs.push((s - 1) / segments, 0.5, u, 0.5);
 
-        // Organic secondary fork halfway out
+        if (s === 6 || s === 11) {
+          juncs.push({ x, y, z: z + 0.004, phase: t * 0.7 + s });
+        }
+
         if (s === 6 && t % 2 === 0) {
           let bx = x;
           let by = y;
@@ -48,7 +55,7 @@ export function NeuralNetwork() {
             const nx = Math.cos(ba) * br;
             const ny = Math.sin(ba) * br;
             const brn = br / 1.48;
-            const nz = (brn * brn - 0.35) * 0.14 + 0.068;
+            const nz = (brn * brn - 0.35) * 0.14 + 0.048;
             positions.push(bx, by, bz, nx, ny, nz);
             uvs.push(0.4 + ((bs - 1) / 6) * 0.6, 0.5, 0.4 + bu * 0.6, 0.5);
             bx = nx;
@@ -66,43 +73,65 @@ export function NeuralNetwork() {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
     geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-    return geo;
+    return { geometry: geo, junctions: juncs };
   }, []);
 
   const uniforms = useMemo(
     () => ({
       uTime: { value: 0 },
-      uPrimary: { value: new THREE.Color('#38bdf8') },
-      uAccent: { value: new THREE.Color('#fbbf24') },
-      uIntensity: { value: 0.45 },
-      uSpeed: { value: 0.8 },
+      uPrimary: { value: new THREE.Color('#7dd3fc') },
+      uAccent: { value: new THREE.Color('#e2a84b') },
+      uIntensity: { value: 0.42 },
+      uSpeed: { value: 0.55 },
       uWaveProgress: { value: -1.0 },
       uWaveIntensity: { value: 0.0 },
+      uNexusMix: { value: 0.0 },
+      uNeuralMix: { value: 1.0 },
     }),
     []
   );
 
   useFrame(({ clock }) => {
-    const mat = matRef.current;
-    if (!mat) return;
+    const t = clock.getElapsedTime();
     const eng = sharedAnimationEngine;
-    mat.uniforms.uTime.value = clock.getElapsedTime();
-    mat.uniforms.uPrimary.value.copy(eng.colors.primary);
-    mat.uniforms.uAccent.value.copy(eng.colors.accent);
-    mat.uniforms.uIntensity.value = eng.current.neuralIntensity;
-    mat.uniforms.uSpeed.value = eng.current.impulseSpeed;
 
-    const wave = eng.waves[eng.waves.length - 1];
-    if (wave) {
-      mat.uniforms.uWaveProgress.value = wave.progress;
-      mat.uniforms.uWaveIntensity.value = wave.intensity * (1.0 - wave.progress);
-    } else {
-      mat.uniforms.uWaveProgress.value = -1.0;
-      mat.uniforms.uWaveIntensity.value = 0.0;
+    if (matRef.current) {
+      matRef.current.uniforms.uTime.value = t;
+      matRef.current.uniforms.uPrimary.value.copy(eng.iris.primary);
+      matRef.current.uniforms.uAccent.value.copy(eng.iris.accent);
+      matRef.current.uniforms.uIntensity.value = eng.iris.neuralIntensity;
+      matRef.current.uniforms.uSpeed.value = eng.iris.impulseSpeed;
+      matRef.current.uniforms.uNexusMix.value = eng.iris.nexusMix;
+      matRef.current.uniforms.uNeuralMix.value = eng.iris.neuralMix;
+
+      const wave = eng.waves[eng.waves.length - 1];
+      if (wave) {
+        matRef.current.uniforms.uWaveProgress.value = wave.progress;
+        matRef.current.uniforms.uWaveIntensity.value = wave.intensity * (1.0 - wave.progress);
+      } else {
+        matRef.current.uniforms.uWaveProgress.value = -1.0;
+        matRef.current.uniforms.uWaveIntensity.value = 0.0;
+      }
+    }
+
+    // Illuminated synaptic junction nodes inside the iris
+    if (nodesRef.current) {
+      const nMat = nodesRef.current.material as THREE.MeshBasicMaterial;
+      nMat.color.copy(eng.iris.accent);
+      nMat.opacity = (0.3 + eng.iris.neuralIntensity * 0.45) * eng.iris.neuralMix;
+      for (let i = 0; i < junctions.length; i++) {
+        const j = junctions[i];
+        const pulse = 0.7 + 0.55 * Math.sin(t * eng.iris.impulseSpeed * 2.2 + j.phase);
+        dummy.position.set(j.x, j.y, j.z);
+        dummy.scale.setScalar(0.011 * pulse * eng.iris.neuralMix);
+        dummy.updateMatrix();
+        nodesRef.current.setMatrixAt(i, dummy.matrix);
+      }
+      nodesRef.current.instanceMatrix.needsUpdate = true;
     }
 
     if (groupRef.current) {
-      groupRef.current.rotation.z = Math.sin(clock.getElapsedTime() * 0.12) * 0.04;
+      groupRef.current.rotation.z = Math.sin(t * 0.12) * 0.035;
     }
   });
 
@@ -119,6 +148,10 @@ export function NeuralNetwork() {
           blending={THREE.AdditiveBlending}
         />
       </lineSegments>
+      <instancedMesh ref={nodesRef} args={[undefined, undefined, junctions.length]}>
+        <sphereGeometry args={[1, 8, 8]} />
+        <meshBasicMaterial transparent opacity={0.65} blending={THREE.AdditiveBlending} depthWrite={false} />
+      </instancedMesh>
     </group>
   );
 }

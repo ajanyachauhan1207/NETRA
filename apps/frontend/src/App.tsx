@@ -4,6 +4,7 @@ import { Eye, X } from 'lucide-react';
 import { sharedAnimationEngine } from './engine/AnimationEngine';
 import { type NetraAnimState } from './engine/ColorController';
 import { mapEventToState, netraEventBridge, type NetraEvent } from './engine/EventBridge';
+import { IRIS_DESIGNS, stateToDesign, type IrisDesignId } from './engine/IrisController';
 import { useVoiceAmplitude } from './hooks/useVoiceAmplitude';
 import {
   netraApi,
@@ -37,6 +38,8 @@ export default function App() {
   const streamCleanupRef = useRef<(() => void) | null>(null);
 
   const [animState, setAnimState] = useState<NetraAnimState>('idle');
+  const [irisDesign, setIrisDesign] = useState<IrisDesignId>('aether');
+  const [neuralEnabled, setNeuralEnabled] = useState(true);
   const [activeModule, setActiveModule] = useState<ModuleDef>(NETRA_MODULES[0]);
   const [selectedPlugin, setSelectedPlugin] = useState<string | null>(null);
   const [currentOp, setCurrentOp] = useState('Awaiting directive · Perception Core nominal');
@@ -75,6 +78,7 @@ export default function App() {
       const mapped = mapEventToState(ev.type);
       if (mapped) {
         setAnimState(mapped);
+        setIrisDesign(stateToDesign(mapped));
         sharedAnimationEngine.setState(mapped, ev.irisColor);
       } else if (ev.type === 'IMPULSE_SURGE') {
         sharedAnimationEngine.triggerWave(ev.intensity ?? 1.0, 1);
@@ -215,7 +219,7 @@ export default function App() {
       intensity: 1.15,
       message: `Switched to ${mod.label}`,
     });
-    sharedAnimationEngine.colors.setState(animState, mod.color);
+    sharedAnimationEngine.iris.setDesign(irisDesign, mod.color);
     if (mod.id === 'memory' || mod.id === 'automation' || mod.id === 'system') {
       setInspectorOpen(true);
     }
@@ -391,7 +395,48 @@ export default function App() {
           />
         </div>
 
-        <CommandBar
+        <div className="hud-bottom-stack">
+          {/* Iris Design Palette Switcher (6 variations on the same 3D Eye) */}
+          <div className="iris-palette-bar hud-fade" aria-label="Iris Design Palette">
+            {(Object.values(IRIS_DESIGNS)).map((spec) => {
+              const active = irisDesign === spec.id;
+              return (
+                <button
+                  key={spec.id}
+                  className={`iris-palette-pill ${active ? 'is-active' : ''}`}
+                  style={{ '--pill-color': spec.primary } as React.CSSProperties}
+                  onClick={() => {
+                    setIrisDesign(spec.id);
+                    sharedAnimationEngine.setIrisDesign(spec.id);
+                    netraEventBridge.emit({
+                      type: 'IMPULSE_SURGE',
+                      irisColor: spec.primary,
+                      intensity: 1.25,
+                      message: `Iris Design → ${spec.name} (${spec.stateLabel})`,
+                    });
+                  }}
+                  title={`${spec.name}: ${spec.tagline}`}
+                >
+                  <i />
+                  <span>{spec.name}</span>
+                </button>
+              );
+            })}
+            <button
+              className={`iris-palette-pill ${neuralEnabled ? 'is-active' : ''}`}
+              style={{ '--pill-color': '#38bdf8' } as React.CSSProperties}
+              onClick={() => {
+                const next = !neuralEnabled;
+                setNeuralEnabled(next);
+                sharedAnimationEngine.iris.neuralEnabled = next;
+              }}
+              title="Toggle embedded neural network layer (photorealistic iris remains)"
+            >
+              <span>NEURAL: {neuralEnabled ? 'ON' : 'OFF'}</span>
+            </button>
+          </div>
+
+          <CommandBar
           prompt={prompt}
           onChangePrompt={(v) => {
             setPrompt(v);
@@ -416,6 +461,7 @@ export default function App() {
           }}
           prediction={dockPrediction}
         />
+        </div>
       </div>
 
       {/* Wake Overlay when collapsed into pupil */}

@@ -360,3 +360,11 @@
 .hud-wake-btn{display:inline-flex;align-items:center;gap:8px;padding:11px 20px;border-radius:999px;border:1px solid rgba(0,217,255,.5);background:rgba(4,12,22,.85);color:#00d9ff;font:11px 'JetBrains Mono',monospace;letter-spacing:.14em;cursor:pointer;box-shadow:0 0 30px rgba(0,217,255,.25)}
 
 @media(max-width:980px){.hud-left-nav,.hud-right-panel,.hud-state-banner{display:none}}
+
+
+/* Iris Design Palette Bar */
+.hud-bottom-stack{display:flex;flex-direction:column;align-items:center;gap:8px;width:100%}
+.iris-palette-bar{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:6px;padding:5px 10px;border:1px solid rgba(56,189,248,.18);background:rgba(4,10,18,.62);backdrop-filter:blur(14px);border-radius:999px;pointer-events:auto}
+.iris-palette-pill{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;border:1px solid rgba(255,255,255,.1);background:rgba(255,255,255,.03);font:9px 'JetBrains Mono',monospace;letter-spacing:.09em;color:#9eb5c4;cursor:pointer;transition:.2s}
+.iris-palette-pill i{width:7px;height:7px;border-radius:50%;background:var(--pill-color);box-shadow:0 0 8px var(--pill-color)}
+.iris-palette-pill:hover,.iris-palette-pill.is-active{border-color:var(--pill-color);color:#eef6fb;background:color-mix(in srgb,var(--pill-color) 16%,transparent);box-shadow:0 0 14px color-mix(in srgb,var(--pill-color) 28%,transparent)}
