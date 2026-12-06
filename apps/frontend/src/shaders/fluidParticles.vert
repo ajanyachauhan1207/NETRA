@@ -1,5 +1,4 @@
 uniform float uTime;
-uniform float uPixelRatio;
 uniform float uParticleSize;
 uniform vec2 uPointer;
 uniform vec2 uPointerVel;
@@ -18,22 +17,38 @@ uniform vec4 uPulse1;
 uniform vec4 uPulse2;
 uniform vec4 uPulse3;
 
-attribute float aSize;
-attribute float aSeed;
-attribute float aLayer; // 0.0 = bg, 0.5 = mid, 1.0 = fg
-attribute float aTone;  // 0..1 colour variation (cyan/ice/ocean/white/gold)
+attribute vec3 aBasePos;
+attribute vec4 aSpecs;   // x=lenScale, y=widScale, z=layer(0|0.5|1), w=tone(0..1)
+attribute vec3 aStream;  // x=streamId(0|1|2), y=phase, z=bandOffset
 
-varying float vAngle;
+varying vec3 vNormal;
+varying vec3 vViewDir;
 varying float vAlpha;
 varying float vTone;
 varying float vEnergy;
 varying float vErrorMix;
+varying float vDensityWave;
 
-// Smooth 2D curl-like flow field
-vec2 flowField(vec2 p, float t, float seed) {
-  float a = sin(p.x * 0.85 + t * 0.24 + seed * 0.7) + cos(p.y * 0.92 - t * 0.19);
-  float b = cos(p.x * 0.78 - t * 0.21) - sin(p.y * 0.88 + t * 0.26 + seed * 0.5);
-  return vec2(a, b) * 0.5;
+vec2 streamPosition(vec3 base, vec3 streamMeta, float t, out vec2 velOut) {
+  float sid = streamMeta.x;
+  float phase = streamMeta.y;
+  float band = streamMeta.z;
+
+  // Continuous wrapping travel along unified stream
+  float speed = sid < 0.5 ? 0.38 : (sid < 1.5 ? 0.29 : 0.16);
+  float span = 11.6;
+  float x = mod(base.x + t * speed * (0.85 + uNeuralIntensity * 0.4) + span * 0.5, span) - span * 0.5;
+
+  // Organic S-curve streams that merge, separate & form density waves
+  float curveA = sin(x * 0.55 + t * 0.22 + phase * 0.2) * 0.72;
+  float curveB = cos(x * 0.85 - t * 0.18) * 0.38;
+  float y = base.y + (sid < 0.5 ? curveA : (sid < 1.5 ? -curveA * 0.65 + curveB : curveB * 0.5));
+  y += band * 0.12 * sin(x * 1.1 + t * 0.35);
+
+  // Tangent velocity along the stream
+  float dCurve = cos(x * 0.55 + t * 0.22 + phase * 0.2) * 0.396;
+  velOut = normalize(vec2(1.0, sid < 0.5 ? dCurve : -dCurve * 0.65));
+  return vec2(x, y);
 }
 
 vec2 applyPulse(vec2 pos, vec4 pulse, out float energy, out float errMix) {
@@ -42,100 +57,128 @@ vec2 applyPulse(vec2 pos, vec4 pulse, out float energy, out float errMix) {
   if (pulse.z <= 0.0 || pulse.z >= 1.0) return vec2(0.0);
 
   float prog = pulse.z;
-  float kind = pulse.w; // 0=radial, 1=attract, 2=stream->iris, 3=sync, 4=error
+  float kind = pulse.w;
   vec2 delta = pos - pulse.xy;
   float dist = length(delta) + 0.0001;
   vec2 dir = delta / dist;
 
   if (kind < 0.5 || kind > 3.5) {
-    // Radial or Error ripple
-    float ringR = prog * 3.8;
-    float band = exp(-pow((dist - ringR) * 2.4, 2.0)) * (1.0 - prog);
+    float ringR = prog * 4.2;
+    float band = exp(-pow((dist - ringR) * 2.2, 2.0)) * (1.0 - prog);
     energy = band;
     if (kind > 3.5) errMix = band;
-    return dir * band * 0.42;
+    return dir * band * 0.45;
   } else if (kind < 1.5) {
-    // Model click attraction + gentle pull toward origin
-    float band = exp(-dist * 0.85) * (1.0 - prog);
-    energy = band * 1.1;
-    return -dir * band * 0.45 + normalize(-pos + vec2(0.0001)) * band * 0.25;
+    float band = exp(-dist * 0.8) * (1.0 - prog);
+    energy = band * 1.15;
+    return -dir * band * 0.42 + normalize(-pos + vec2(0.0001)) * band * 0.26;
   } else if (kind < 2.5) {
-    // Directional stream from CommandBar/Sidebar toward central iris (0,0)
     vec2 toIris = normalize(-pulse.xy + vec2(0.0001));
     vec2 waveCenter = mix(pulse.xy, vec2(0.0), prog);
     float dWave = length(pos - waveCenter);
-    float band = exp(-dWave * 1.15) * (1.0 - prog * 0.5);
-    energy = band * 1.25;
-    return toIris * band * 0.55;
-  } else {
-    // Synchronized completion pulse radiating from central iris
-    float d0 = length(pos);
-    float band = exp(-pow((d0 - prog * 4.2) * 1.9, 2.0)) * (1.0 - prog);
+    float band = exp(-dWave * 1.1) * (1.0 - prog * 0.45);
     energy = band * 1.3;
-    return dir * band * 0.28;
+    return toIris * band * 0.58;
+  } else {
+    float d0 = length(pos);
+    float band = exp(-pow((d0 - prog * 4.5) * 1.8, 2.0)) * (1.0 - prog);
+    energy = band * 1.3;
+    return dir * band * 0.3;
   }
 }
 
 void main() {
-  vec3 pos = position;
-  float layerScale = mix(0.45, 1.35, aLayer);
-  float t = uTime * mix(0.45, 1.05, aLayer);
+  float lenScale = aSpecs.x;
+  float widScale = aSpecs.y;
+  float layer = aSpecs.z; // 0=bg, 0.5=mid, 1=fg
+  float layerScale = mix(0.55, 1.35, layer);
+  float t = uTime * mix(0.65, 1.1, layer);
 
-  // Autonomous fluid currents + subtle vortex around central iris
-  vec2 flow = flowField(pos.xy, t, aSeed) * uFlowIntensity;
-  float rCenter = length(pos.xy) + 0.001;
-  vec2 tangent = vec2(-pos.y, pos.x) / rCenter;
-  vec2 vortex = tangent * (uVortexStrength / (0.6 + rCenter * 0.45));
-  vec2 turb = vec2(sin(t * 1.7 + aSeed * 12.0), cos(t * 1.5 + aSeed * 9.0)) * uTurbulence * 0.14;
+  vec2 streamVel;
+  vec2 p2 = streamPosition(aBasePos, aStream, t, streamVel);
 
-  vec2 disp = (flow + vortex + turb) * layerScale;
+  // Subtle local turbulence + density wave
+  float densityWave = 0.5 + 0.5 * sin(p2.x * 1.35 - t * 1.45 + aStream.y * 0.3);
+  vec2 turb = vec2(sin(t * 1.6 + aStream.y * 8.0), cos(t * 1.4 + aStream.y * 6.0)) * uTurbulence * 0.09;
+  vec2 disp = turb;
+  vec2 flowDir = streamVel;
 
-  // Cursor fluid physics: slow = gentle attraction + wake, fast = smooth repulsion wave
+  // Coordinated perimeter bending around NETRA's central iris (r ~ 1.65)
+  float rIris = length(p2) + 0.0001;
+  if (rIris < 2.15) {
+    float push = smoothstep(2.15, 1.45, rIris);
+    vec2 radial = p2 / rIris;
+    vec2 tangent = vec2(-radial.y, radial.x);
+    p2 += radial * push * 0.48;
+    flowDir = normalize(mix(flowDir, tangent * sign(flowDir.x * tangent.x + 0.01), push * 0.85));
+  }
+
+  // Cursor interaction: slow=bend & curve around, fast=repulsion wave, stationary=circulate
   float cursorEnergy = 0.0;
   if (uPointerActive > 0.5) {
-    vec2 toP = uPointer - pos.xy;
+    vec2 toP = uPointer - p2;
     float d = length(toP) + 0.0001;
-    float radius = uInteractionRadius * mix(0.7, 1.3, aLayer) * (1.0 + min(1.0, uPointerSpeed * 0.12));
+    float radius = uInteractionRadius * mix(0.75, 1.3, layer) * (1.0 + min(1.0, uPointerSpeed * 0.1));
     if (d < radius) {
       float falloff = smoothstep(radius, 0.0, d);
       vec2 dir = toP / d;
-      float fastMix = smoothstep(1.2, 4.8, uPointerSpeed);
-      vec2 attract = dir * uAttractStrength * falloff * (1.0 - fastMix);
-      vec2 repulse = -dir * uRepulseStrength * falloff * fastMix * (0.6 + min(1.4, uPointerSpeed * 0.22));
-      vec2 wake = clamp(uPointerVel * 0.045, vec2(-0.55), vec2(0.55)) * falloff;
-      disp += (attract + repulse + wake) * layerScale;
+      vec2 circ = vec2(-dir.y, dir.x);
+      float fastMix = smoothstep(1.3, 4.8, uPointerSpeed);
+      float slowMix = 1.0 - fastMix;
+      vec2 wake = clamp(uPointerVel * 0.045, vec2(-0.5), vec2(0.5)) * falloff;
+
+      vec2 force = dir * uAttractStrength * falloff * slowMix * 0.55
+                 + circ * uVortexStrength * falloff * 0.9
+                 - dir * uRepulseStrength * falloff * fastMix * (0.65 + min(1.2, uPointerSpeed * 0.2))
+                 + wake;
+
+      disp += force * layerScale;
+      flowDir = normalize(flowDir + force * 1.8);
       cursorEnergy = falloff * (0.45 + fastMix * 0.85);
     }
   }
 
-  // Interactive click / model / command pulses
+  // Application & click pulses
   float e0, e1, e2, e3;
   float err0, err1, err2, err3;
-  disp += applyPulse(pos.xy, uPulse0, e0, err0);
-  disp += applyPulse(pos.xy, uPulse1, e1, err1);
-  disp += applyPulse(pos.xy, uPulse2, e2, err2);
-  disp += applyPulse(pos.xy, uPulse3, e3, err3);
+  vec2 pForce = applyPulse(p2, uPulse0, e0, err0)
+              + applyPulse(p2, uPulse1, e1, err1)
+              + applyPulse(p2, uPulse2, e2, err2)
+              + applyPulse(p2, uPulse3, e3, err3);
+  disp += pForce;
+  flowDir = normalize(flowDir + pForce * 1.6);
 
-  pos.xy += disp;
+  vec3 worldCenter = vec3(p2 + disp, aBasePos.z);
+  // Subtle 3D parallax
+  worldCenter.xy += uPointer * (0.045 * (layer - 0.35));
 
-  // Keep central iris interior uncluttered so particles frame & connect with the eye
-  float rAfter = length(pos.xy);
-  if (rAfter < 1.56) {
-    pos.xy = normalize(pos.xy + vec2(0.0001)) * 1.56;
-  }
+  // Orient 3D nanotech shard along its instantaneous 3D flow vector
+  vec3 upAxis = normalize(vec3(flowDir.x, flowDir.y, sin(p2.x * 0.8 + t) * 0.18));
+  vec3 refVec = abs(upAxis.z) < 0.9 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
+  vec3 rightAxis = normalize(cross(refVec, upAxis));
+  vec3 fwdAxis = cross(upAxis, rightAxis);
 
-  // Subtle 3D cursor parallax per depth layer
-  pos.xy += uPointer * (0.04 * (aLayer - 0.35));
+  vec3 localPos = vec3(
+    position.x * widScale * uParticleSize * layerScale,
+    position.y * lenScale * uParticleSize * layerScale * (1.0 + cursorEnergy * 0.35),
+    position.z * widScale * uParticleSize * layerScale
+  );
 
-  vAngle = atan(disp.y + 0.0001, disp.x + 0.0001);
-  vTone = aTone;
-  vEnergy = clamp(cursorEnergy + e0 + e1 + e2 + e3 + uNeuralIntensity * 0.15, 0.0, 1.5);
+  vec3 rotatedPos = rightAxis * localPos.x + upAxis * localPos.y + fwdAxis * localPos.z;
+  vec3 finalWorld = worldCenter + rotatedPos;
+
+  vec3 rotatedNorm = normalize(rightAxis * normal.x + upAxis * normal.y + fwdAxis * normal.z);
+  vNormal = normalize(normalMatrix * rotatedNorm);
+
+  vec4 mvPos = modelViewMatrix * vec4(finalWorld, 1.0);
+  vViewDir = normalize(-mvPos.xyz);
+  vTone = aSpecs.w;
+  vDensityWave = densityWave;
+  vEnergy = clamp(cursorEnergy + e0 + e1 + e2 + e3 + uNeuralIntensity * 0.16, 0.0, 1.5);
   vErrorMix = clamp(err0 + err1 + err2 + err3, 0.0, 1.0);
 
-  float depthAlpha = mix(0.24, 0.72, aLayer);
-  vAlpha = depthAlpha * (0.75 + vEnergy * 0.5) * uReveal;
+  float depthAlpha = mix(0.28, 0.86, layer);
+  vAlpha = depthAlpha * (0.68 + densityWave * 0.25 + vEnergy * 0.45) * uReveal;
 
-  vec4 mvPosition = modelViewMatrix * vec4(pos, 1.0);
-  gl_PointSize = aSize * uParticleSize * layerScale * uPixelRatio * (1.0 + vEnergy * 0.45) * (4.6 / max(1.0, -mvPosition.z));
-  gl_Position = projectionMatrix * mvPosition;
+  gl_Position = projectionMatrix * mvPos;
 }

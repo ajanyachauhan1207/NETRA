@@ -1,4 +1,4 @@
-import { useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import fluidVert from '../../shaders/fluidParticles.vert?raw';
@@ -7,77 +7,87 @@ import { sharedAnimationEngine } from '../../engine/AnimationEngine';
 import { particleFieldController } from '../../engine/ParticleFieldController';
 
 export function FluidParticles() {
+  const meshRef = useRef<THREE.InstancedMesh | null>(null);
   const matRef = useRef<THREE.ShaderMaterial | null>(null);
   const count = particleFieldController.config.particleCount;
 
+  // Tapered 5-sided crystalline micro-shard geometry (distinct physical nanostructure, not a dot)
   const geometry = useMemo(() => {
-    const positions = new Float32Array(count * 3);
-    const sizes = new Float32Array(count);
-    const seeds = new Float32Array(count);
-    const layers = new Float32Array(count);
-    const tones = new Float32Array(count);
+    const geo = new THREE.CylinderGeometry(0.0022, 0.0075, 0.056, 5, 1, false);
+    const basePos = new Float32Array(count * 3);
+    const specs = new Float32Array(count * 4);
+    const stream = new Float32Array(count * 3);
 
     for (let i = 0; i < count; i++) {
-      // Distribute across 3 depth layers: 0.0 (bg), 0.5 (mid), 1.0 (fg)
-      const layer = i % 3 === 0 ? 0.0 : i % 3 === 1 ? 0.5 : 1.0;
-      const spreadX = layer === 0.0 ? 5.8 : layer === 0.5 ? 4.8 : 4.1;
-      const spreadY = layer === 0.0 ? 3.4 : layer === 0.5 ? 2.8 : 2.3;
+      // 3 overlapping coherent streams: 0=primary sweeping stream, 1=secondary merging branch, 2=deep current
+      const streamId = i % 10 < 5 ? 0 : i % 10 < 8 ? 1 : 2;
+      const layer = streamId === 2 ? 0.0 : i % 4 === 0 ? 1.0 : 0.5;
+      const bandOffset = (Math.random() - 0.5) * (streamId === 0 ? 1.85 : streamId === 1 ? 1.4 : 3.2);
+
+      const x = (Math.random() - 0.5) * 11.6;
+      const yBase = streamId === 0 ? 0.15 : streamId === 1 ? -0.35 : 0.0;
+      const y = yBase + bandOffset;
       const z =
         layer === 0.0
-          ? -2.6 + Math.random() * 1.1
+          ? -2.5 + Math.random() * 0.9
           : layer === 0.5
-            ? -1.2 + Math.random() * 1.4
-            : 0.3 + Math.random() * 1.0;
+            ? -1.1 + Math.random() * 1.1
+            : 0.25 + Math.random() * 0.9;
 
-      // Bias slightly outside central iris radius while keeping organic distribution
-      let x = (Math.random() - 0.5) * 2 * spreadX;
-      let y = (Math.random() - 0.5) * 2 * spreadY;
-      if (Math.hypot(x, y) < 1.55) {
-        const a = Math.random() * Math.PI * 2;
-        const r = 1.62 + Math.random() * 2.2;
-        x = Math.cos(a) * r;
-        y = Math.sin(a) * r;
-      }
+      basePos[i * 3] = x;
+      basePos[i * 3 + 1] = y;
+      basePos[i * 3 + 2] = z;
 
-      positions[i * 3] = x;
-      positions[i * 3 + 1] = y;
-      positions[i * 3 + 2] = z;
+      // Subtle variations in length, width, depth layer & metallic/gold tone
+      specs[i * 4] = 0.65 + Math.random() * 1.15;
+      specs[i * 4 + 1] = 0.7 + Math.random() * 0.85;
+      specs[i * 4 + 2] = layer;
+      specs[i * 4 + 3] = Math.random();
 
-      sizes[i] = 2.6 + Math.random() * 3.8;
-      seeds[i] = Math.random() * 10.0;
-      layers[i] = layer;
-      tones[i] = Math.random();
+      stream[i * 3] = streamId;
+      stream[i * 3 + 1] = Math.random() * 10.0;
+      stream[i * 3 + 2] = bandOffset;
     }
 
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-    geo.setAttribute('aSize', new THREE.BufferAttribute(sizes, 1));
-    geo.setAttribute('aSeed', new THREE.BufferAttribute(seeds, 1));
-    geo.setAttribute('aLayer', new THREE.BufferAttribute(layers, 1));
-    geo.setAttribute('aTone', new THREE.BufferAttribute(tones, 1));
+    geo.setAttribute('aBasePos', new THREE.InstancedBufferAttribute(basePos, 3));
+    geo.setAttribute('aSpecs', new THREE.InstancedBufferAttribute(specs, 4));
+    geo.setAttribute('aStream', new THREE.InstancedBufferAttribute(stream, 3));
     return geo;
   }, [count]);
+
+  // Initialize identity instance matrices once (all transforms happen on GPU in fluidParticles.vert)
+  useEffect(() => {
+    const mesh = meshRef.current;
+    if (!mesh) return;
+    const id = new THREE.Matrix4();
+    for (let i = 0; i < count; i++) {
+      mesh.setMatrixAt(i, id);
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+    return () => {
+      geometry.dispose();
+    };
+  }, [count, geometry]);
 
   const uniforms = useMemo(
     () => ({
       uTime: { value: 0 },
-      uPixelRatio: { value: typeof window !== 'undefined' ? Math.min(2, window.devicePixelRatio || 1) : 1 },
       uParticleSize: { value: 1.0 },
       uPointer: { value: new THREE.Vector2(0, 0) },
       uPointerVel: { value: new THREE.Vector2(0, 0) },
       uPointerSpeed: { value: 0 },
       uPointerActive: { value: 0 },
-      uInteractionRadius: { value: 1.55 },
-      uAttractStrength: { value: 0.42 },
-      uRepulseStrength: { value: 0.95 },
-      uFlowIntensity: { value: 0.34 },
-      uTurbulence: { value: 0.28 },
-      uVortexStrength: { value: 0.22 },
+      uInteractionRadius: { value: 1.75 },
+      uAttractStrength: { value: 0.48 },
+      uRepulseStrength: { value: 1.1 },
+      uFlowIntensity: { value: 0.44 },
+      uTurbulence: { value: 0.24 },
+      uVortexStrength: { value: 0.28 },
       uNeuralIntensity: { value: 0.42 },
       uReveal: { value: 1.0 },
       uPrimary: { value: new THREE.Color('#7dd3fc') },
       uAccent: { value: new THREE.Color('#e2a84b') },
-      uGlowIntensity: { value: 0.72 },
+      uGlowIntensity: { value: 0.82 },
       uPulse0: { value: new THREE.Vector4(0, 0, -1, 0) },
       uPulse1: { value: new THREE.Vector4(0, 0, -1, 0) },
       uPulse2: { value: new THREE.Vector4(0, 0, -1, 0) },
@@ -104,7 +114,7 @@ export function FluidParticles() {
     mat.uniforms.uInteractionRadius.value = cfg.interactionRadius;
     mat.uniforms.uAttractStrength.value = cfg.attractionStrength;
     mat.uniforms.uRepulseStrength.value = cfg.repulsionStrength;
-    mat.uniforms.uFlowIntensity.value = cfg.flowIntensity * (0.8 + eng.iris.neuralIntensity * 0.45);
+    mat.uniforms.uFlowIntensity.value = cfg.flowIntensity * (0.85 + eng.iris.neuralIntensity * 0.45);
     mat.uniforms.uTurbulence.value = cfg.turbulence;
     mat.uniforms.uVortexStrength.value = cfg.vortexStrength;
     mat.uniforms.uNeuralIntensity.value = eng.iris.neuralIntensity;
@@ -121,7 +131,7 @@ export function FluidParticles() {
   });
 
   return (
-    <points geometry={geometry} frustumCulled={false}>
+    <instancedMesh ref={meshRef} args={[geometry, undefined, count]} frustumCulled={false}>
       <shaderMaterial
         ref={matRef}
         vertexShader={fluidVert}
@@ -131,6 +141,6 @@ export function FluidParticles() {
         depthWrite={false}
         blending={THREE.AdditiveBlending}
       />
-    </points>
+    </instancedMesh>
   );
 }

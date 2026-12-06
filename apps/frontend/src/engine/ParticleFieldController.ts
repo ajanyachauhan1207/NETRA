@@ -32,27 +32,27 @@ const KIND_CODE: Record<ParticlePulseKind, number> = {
 };
 
 function defaultParticleCount(): number {
-  if (typeof window === 'undefined') return 2400;
-  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return 350;
+  if (typeof window === 'undefined') return 5500;
+  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return 450;
   const cores = typeof navigator !== 'undefined' ? navigator.hardwareConcurrency || 8 : 8;
-  if (cores <= 4 || window.innerWidth < 768) return 1500;
-  return 3400;
+  if (cores <= 4 || window.innerWidth < 768) return 3200;
+  return 8000;
 }
 
 export class ParticleFieldController {
   public config: FluidParticleConfig = {
     particleCount: defaultParticleCount(),
     particleSize: 1.0,
-    interactionRadius: 1.55,
-    attractionStrength: 0.42,
-    repulsionStrength: 0.95,
-    flowIntensity: 0.34,
-    turbulence: 0.28,
-    vortexStrength: 0.22,
+    interactionRadius: 1.75,
+    attractionStrength: 0.48,
+    repulsionStrength: 1.1,
+    flowIntensity: 0.44,
+    turbulence: 0.24,
+    vortexStrength: 0.28,
     damping: 0.92,
-    persistence: 0.94,
-    depthSpread: 3.4,
-    glowIntensity: 0.72,
+    persistence: 0.95,
+    depthSpread: 3.6,
+    glowIntensity: 0.82,
   };
 
   // Pointer in world coordinates [-aspect*3..+aspect*3, -3..+3]
