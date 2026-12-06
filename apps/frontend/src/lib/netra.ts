@@ -367,6 +367,13 @@ export function streamSearch(
         body: JSON.stringify({ query, tier, depth, max_results: 5 }),
         signal: controller.signal,
       });
+      if (res.status === 404) {
+        const fallback = await netraApi.searchEngine(query, tier, depth, 5);
+        handlers.onSources?.(fallback.sources ?? []);
+        if (fallback.answer) handlers.onChunk?.(fallback.answer);
+        handlers.onDone?.();
+        return;
+      }
       if (!res.ok || !res.body) {
         throw new Error(`Stream error: HTTP ${res.status}`);
       }
