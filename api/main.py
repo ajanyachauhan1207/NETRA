@@ -1,7 +1,10 @@
 ﻿"""FastAPI app. POST /task runs one task through NETRA Core."""
 
 import asyncio
+import hashlib
+import hmac
 import json
+import re
 import secrets
 import time
 import uuid
@@ -35,7 +38,7 @@ from core.orchestrator import run_task
 from core.planner import AGENTS, run_plan
 from core.plugins import get_plugin_module, list_plugins, load_plugins
 from core.policies import decide_approval, list_approvals
-from core.rbac import record_audit, require_role
+from core.rbac import list_audit, record_audit, require_role
 from core.scheduler import create_schedule, delete_schedule, list_schedules, trigger_schedule
 from core.templates import delete_template, list_templates, save_template
 from core.tools import WORKSPACE, _safe, project_workspace
@@ -84,6 +87,18 @@ async def trace_and_timing(request: Request, call_next):
     ms = round((time.perf_counter() - start) * 1000, 2)
     response.headers["X-Trace-ID"] = trace_id
     response.headers["X-Process-Time-Ms"] = str(ms)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=()"
+    response.headers["Content-Security-Policy"] = (
+        "default-src 'self'; "
+        "script-src 'self' 'unsafe-inline'; "
+        "style-src 'self' 'unsafe-inline'; "
+        "img-src 'self' data: blob:; "
+        "connect-src 'self'; "
+        "frame-ancestors 'none'"
+    )
     if remaining is not None:
         response.headers["X-RateLimit-Remaining"] = remaining
     return response
@@ -112,13 +127,13 @@ def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
-@app.get("/graph")
+@app.get("/graph", dependencies=[Depends(_require_viewer)])
 def graph() -> dict:
     """Return knowledge graph summary and recent entity relationships."""
     return graph_summary()
 
 
-@app.get("/router/status")
+@app.get("/router/status", dependencies=[Depends(_require_viewer)])
 def router_status() -> dict:
     """Return status and training metrics for the local MLP neural router."""
     return brain_status()
@@ -130,20 +145,20 @@ def router_train() -> dict:
     return train_from_logs()
 
 
-@app.get("/router/predict")
+@app.get("/router/predict", dependencies=[Depends(_require_viewer)])
 def router_predict(task: str = "") -> dict:
     """Inspect all 3 Neural Orchestrator heads (agent, workflow, risk) for a prompt."""
     return predict_all(task)
 
 
-@app.get("/memory/stats")
+@app.get("/memory/stats", dependencies=[Depends(_require_viewer)])
 def memory_summary() -> dict:
     """Return stored memory chunk counts by category."""
     by_kind = memory_stats()
     return {"total_chunks": sum(by_kind.values()), "by_kind": by_kind}
 
 
-@app.get("/memory/search")
+@app.get("/memory/search", dependencies=[Depends(_require_viewer)])
 def search_memory(q: str = "", k: int = 4) -> dict:
     """Search shared memory chunks using hybrid TF-IDF."""
     if not q.strip():
@@ -151,7 +166,7 @@ def search_memory(q: str = "", k: int = 4) -> dict:
     return {"query": q, "hits": memory_search(q, k=max(1, min(k, 20)))}
 
 
-@app.get("/metrics")
+@app.get("/metrics", dependencies=[Depends(_require_viewer)])
 def metrics() -> dict:
     """Aggregate platform-level execution metrics from logs/runs.jsonl."""
     if not _LOG_FILE.is_file():
@@ -209,7 +224,7 @@ def create_task(body: TaskRequest) -> TaskResponse:
     return run_task(body.task, require_approval=req_approval)
 
 
-@app.get("/workspace/files")
+@app.get("/workspace/files", dependencies=[Depends(_require_viewer)])
 def workspace_files(project_id: str | None = None) -> dict:
     """List generated files inside workspace/ (or a project_id subfolder)."""
     try:
@@ -224,7 +239,7 @@ def workspace_files(project_id: str | None = None) -> dict:
     return {"files": items, "count": len(items)}
 
 
-@app.get("/workspace/file")
+@app.get("/workspace/file", dependencies=[Depends(_require_viewer)])
 def workspace_file(path: str, download: bool = False):
     """Read or download a generated file from workspace/."""
     try:
@@ -235,10 +250,11 @@ def workspace_file(path: str, download: bool = False):
         raise HTTPException(status_code=404, detail="File not found")
     data = target.read_bytes()
     if download:
+        safe_name = re.sub(r'["\\\r\n]', "_", target.name)
         return Response(
             content=data,
             media_type="application/octet-stream",
-            headers={"Content-Disposition": f'attachment; filename="{target.name}"'},
+            headers={"Content-Disposition": f'attachment; filename="{safe_name}"'},
         )
     try:
         text = data.decode("utf-8")
@@ -269,8 +285,10 @@ def workspace_upload(body: UploadRequest) -> dict:
 
     try:
         if body.project_id:
-            project_workspace(body.project_id)
-            target = _safe(f"projects/{body.project_id}/{body.filename}")
+            proj_dir = project_workspace(body.project_id)
+            target = (proj_dir / body.filename).resolve()
+            if proj_dir not in target.parents:
+                raise ValueError("Path outside project workspace")
         else:
             target = _safe(body.filename)
     except ValueError:
@@ -393,7 +411,7 @@ def admin_cleanup(max_age_days: int = 30) -> dict:
     return {"logs": prune_logs(max_age_days=max(1, int(max_age_days)))}
 
 
-@app.get("/plugins")
+@app.get("/plugins", dependencies=[Depends(_require_viewer)])
 def plugins_list() -> dict:
     """List dynamically loaded custom agent plugins."""
     items = list_plugins()
@@ -451,7 +469,7 @@ class TemplateRequest(BaseModel):
     agents: list[str] = []
 
 
-@app.get("/templates")
+@app.get("/templates", dependencies=[Depends(_require_viewer)])
 def templates_list() -> dict:
     """List built-in and saved reusable workflow templates."""
     return {"templates": list_templates()}
@@ -477,11 +495,33 @@ class WebhookPayload(BaseModel):
     mode: str = "plan"
 
 
-@app.post("/webhooks/{hook_name}", dependencies=[Depends(_require_runner)])
+async def _authorize_webhook(
+    request: Request,
+    x_webhook_signature: str | None = Header(default=None),
+    x_api_key: str | None = Header(default=None),
+    authorization: str | None = Header(default=None),
+) -> tuple[str, str]:
+    """Authenticate webhook via HMAC-SHA256 signature (NETRA_WEBHOOK_SECRET) or RBAC runner key."""
+    cfg = get_settings()
+    if cfg.webhook_secret and x_webhook_signature:
+        raw_body = await request.body()
+        expected = hmac.new(
+            cfg.webhook_secret.encode("utf-8"), raw_body, hashlib.sha256
+        ).hexdigest()
+        sig = x_webhook_signature.strip()
+        if sig.startswith("sha256="):
+            sig = sig[7:]
+        if not secrets.compare_digest(sig.lower(), expected.lower()):
+            raise HTTPException(status_code=401, detail="Invalid webhook signature")
+        return "webhook_hmac", "runner"
+    return _require_runner(x_api_key=x_api_key, authorization=authorization)
+
+
+@app.post("/webhooks/{hook_name}")
 def webhook_trigger(
     hook_name: str,
     body: WebhookPayload,
-    actor: tuple[str, str] = Depends(_require_runner),
+    actor: tuple[str, str] = Depends(_authorize_webhook),
 ) -> dict:
     """Trigger a NETRA task, plan, or workflow template from an external webhook."""
     task_text = body.task.strip()
@@ -497,6 +537,12 @@ def webhook_trigger(
     job = submit_job(task_text, mode=mode)
     record_audit(actor[0], actor[1], "webhook_trigger", f"{hook_name}:{job.job_id}")
     return {"hook": hook_name, "job_id": job.job_id, "status": job.status, "mode": mode}
+
+
+@app.get("/admin/audit", dependencies=[Depends(_require_admin)])
+def admin_audit(limit: int = 100) -> dict:
+    """Return recent RBAC audit log entries (admin only)."""
+    return {"entries": list_audit(limit=limit)}
 
 
 @app.get("/admin/migrations", dependencies=[Depends(_require_admin)])

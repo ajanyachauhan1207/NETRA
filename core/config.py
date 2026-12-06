@@ -6,8 +6,10 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class Settings:
+    env: str = os.getenv("NETRA_ENV", "development").strip().lower()
     api_key: str = os.getenv("NETRA_API_KEY", "").strip()
     rbac_keys: str = os.getenv("NETRA_RBAC_KEYS", "").strip()
+    webhook_secret: str = os.getenv("NETRA_WEBHOOK_SECRET", "").strip()
     cors_origins: tuple[str, ...] = tuple(
         o.strip()
         for o in os.getenv("NETRA_CORS_ORIGINS", "http://127.0.0.1:8000,http://localhost:8000").split(",")
@@ -28,8 +30,10 @@ class Settings:
 def get_settings() -> Settings:
     """Read current environment settings."""
     return Settings(
+        env=os.getenv("NETRA_ENV", "development").strip().lower(),
         api_key=os.getenv("NETRA_API_KEY", "").strip(),
         rbac_keys=os.getenv("NETRA_RBAC_KEYS", "").strip(),
+        webhook_secret=os.getenv("NETRA_WEBHOOK_SECRET", "").strip(),
         cors_origins=tuple(
             o.strip()
             for o in os.getenv("NETRA_CORS_ORIGINS", "http://127.0.0.1:8000,http://localhost:8000").split(",")

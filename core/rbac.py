@@ -61,6 +61,11 @@ def require_role(min_role: str):
     ) -> tuple[str, str]:
         cfg = get_settings()
         if not cfg.api_key and not cfg.rbac_keys:
+            if cfg.env == "production":
+                raise HTTPException(
+                    status_code=503,
+                    detail="Authentication keys required when NETRA_ENV=production",
+                )
             return "local", "admin"
         token = x_api_key
         if not token and authorization and authorization.lower().startswith("bearer "):
@@ -112,3 +117,34 @@ def record_audit(
             )
     except Exception:
         pass
+
+
+def list_audit(limit: int = 100, db_path: Path | None = None) -> list[dict]:
+    """Return recent RBAC audit log entries."""
+    with connect(db_path or DB_PATH) as db:
+        db.execute(
+            """CREATE TABLE IF NOT EXISTS audit_log (
+                audit_id TEXT PRIMARY KEY,
+                principal TEXT NOT NULL,
+                role TEXT NOT NULL,
+                action TEXT NOT NULL,
+                detail TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )"""
+        )
+        rows = db.execute(
+            "SELECT audit_id, principal, role, action, detail, created_at "
+            "FROM audit_log ORDER BY created_at DESC LIMIT ?",
+            (max(1, min(int(limit), 500)),),
+        ).fetchall()
+    return [
+        {
+            "audit_id": r[0],
+            "principal": r[1],
+            "role": r[2],
+            "action": r[3],
+            "detail": r[4],
+            "created_at": r[5],
+        }
+        for r in rows
+    ]

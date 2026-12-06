@@ -1,9 +1,17 @@
-"""Deterministic checks for the security tools, run on a seeded temp project."""
+"""Deterministic checks for the security tools and API hardening."""
 
+import hashlib
+import hmac
 import json
+import os
 import tempfile
 from pathlib import Path
+from unittest.mock import patch
 
+from fastapi.testclient import TestClient
+
+from api.main import app
+from core import db as db_mod
 from core import sec_tools
 
 FAKE_KEY = "AIza" + "B" * 35
@@ -64,11 +72,98 @@ def main() -> None:
         except ValueError:
             results.append(("blocks path escape", True))
 
+    # API & RBAC hardening checks
+    client = TestClient(app)
+    rbac_cfg = json.dumps(
+        {
+            "tok-v": {"user": "alice", "role": "viewer"},
+            "tok-a": {"user": "carol", "role": "admin"},
+        }
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+        dbp = Path(tmp) / "sec_api.db"
+        orig_db = db_mod.DEFAULT_DB_PATH
+        db_mod.DEFAULT_DB_PATH = dbp
+        try:
+            # 1. Production mode without keys fails closed (503)
+            with patch.dict(os.environ, {"NETRA_ENV": "production", "NETRA_API_KEY": "", "NETRA_RBAC_KEYS": ""}):
+                r_prod = client.get("/workspace/files")
+                results.append(("production mode without keys fails closed (503)", r_prod.status_code == 503))
+
+            # 2. Protected read endpoints + security headers + cross-project upload + audit + HMAC webhook
+            with patch.dict(
+                os.environ,
+                {
+                    "NETRA_ENV": "development",
+                    "NETRA_RBAC_KEYS": rbac_cfg,
+                    "NETRA_API_KEY": "",
+                    "NETRA_WEBHOOK_SECRET": "super-secret-hook",
+                },
+            ):
+                results.append(("unauth GET /workspace/files -> 401", client.get("/workspace/files").status_code == 401))
+                results.append(("unauth GET /templates -> 401", client.get("/templates").status_code == 401))
+                results.append(("unauth GET /memory/stats -> 401", client.get("/memory/stats").status_code == 401))
+
+                r_view = client.get("/templates", headers={"X-API-Key": "tok-v"})
+                results.append(("viewer GET /templates -> 200", r_view.status_code == 200))
+                results.append(
+                    (
+                        "security headers present",
+                        r_view.headers.get("X-Content-Type-Options") == "nosniff"
+                        and r_view.headers.get("X-Frame-Options") == "DENY"
+                        and "Content-Security-Policy" in r_view.headers,
+                    )
+                )
+                results.append(
+                    (
+                        "viewer blocked from GET /admin/audit (403)",
+                        client.get("/admin/audit", headers={"X-API-Key": "tok-v"}).status_code == 403,
+                    )
+                )
+
+                # Cross-project traversal blocked
+                r_trav = client.post(
+                    "/workspace/upload",
+                    json={"filename": "../projB/evil.txt", "content_b64": "aGk=", "project_id": "projA"},
+                    headers={"X-API-Key": "tok-a"},
+                )
+                results.append(("blocks cross-project upload traversal (400)", r_trav.status_code == 400))
+
+                # Webhook HMAC verification
+                payload = json.dumps({"task": "audit workspace"}).encode("utf-8")
+                sig = "sha256=" + hmac.new(b"super-secret-hook", payload, hashlib.sha256).hexdigest()
+                r_bad_sig = client.post(
+                    "/webhooks/gh",
+                    content=payload,
+                    headers={"Content-Type": "application/json", "X-Webhook-Signature": "sha256=bad"},
+                )
+                results.append(("webhook rejects invalid HMAC (401)", r_bad_sig.status_code == 401))
+
+                r_good_sig = client.post(
+                    "/webhooks/gh",
+                    content=payload,
+                    headers={"Content-Type": "application/json", "X-Webhook-Signature": sig},
+                )
+                results.append(("webhook accepts valid HMAC (200)", r_good_sig.status_code == 200))
+
+                r_audit = client.get("/admin/audit", headers={"X-API-Key": "tok-a"})
+                results.append(
+                    (
+                        "admin GET /admin/audit returns webhook_trigger",
+                        r_audit.status_code == 200
+                        and any(e["action"] == "webhook_trigger" for e in r_audit.json().get("entries", [])),
+                    )
+                )
+        finally:
+            db_mod.DEFAULT_DB_PATH = orig_db
+
     failed = 0
     for name, ok in results:
         print(f"{'PASS' if ok else 'FAIL'} | {name}")
         failed += not ok
     print(f"\n{len(results) - failed}/{len(results)} passed")
+    if failed:
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":
