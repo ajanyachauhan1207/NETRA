@@ -279,3 +279,84 @@
 .iris-stage-lg .orbit-c{width:495px;height:495px}
 
 @media(max-width:960px){.main-stage{padding:26px 20px 90px}.right-column{grid-template-columns:1fr}.iris-stage-lg{height:320px}.iris-eye.iris-eye-lg{width:256px;height:256px}.iris-pupil.iris-pupil-lg{width:76px;height:76px}}
+
+
+/* PROJECT NETRA — Full-Screen 3D Command Centre HUD */
+.netra-viewport{position:relative;width:100vw;height:100vh;overflow:hidden;background:radial-gradient(circle at 50% 48%,#071422 0%,#03060c 58%,#010205 100%);color:#e9f2f8}
+.eye-canvas-container{position:fixed;inset:0;z-index:1;cursor:grab}
+.eye-canvas-container:active{cursor:grabbing}
+
+.hud-overlay{position:fixed;inset:0;z-index:5;pointer-events:none;display:flex;flex-direction:column;justify-content:space-between;padding:18px 22px}
+.hud-overlay button,.hud-overlay input,.hud-overlay aside,.hud-overlay header,.hud-command-wrap{pointer-events:auto}
+
+.hud-topbar{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:10px 16px;border:1px solid rgba(56,189,248,.16);background:rgba(4,9,16,.58);backdrop-filter:blur(16px);border-radius:14px}
+.hud-brand{display:flex;align-items:center;gap:11px}
+.hud-logo-box{width:34px;height:34px;border-radius:10px;border:1px solid rgba(0,217,255,.45);display:grid;place-items:center;color:#00d9ff;box-shadow:0 0 20px rgba(0,217,255,.2)}
+.hud-brand-title{font:800 16px/1 'Syne',sans-serif;letter-spacing:.2em}
+.hud-brand-title span{color:#00d9ff}
+.hud-brand-sub{font:9px/1.2 'JetBrains Mono',monospace;letter-spacing:.14em;color:#748b9c;margin-top:3px}
+
+.hud-state-banner{display:flex;align-items:center;gap:8px;padding:6px 13px;border-radius:999px;border:1px solid rgba(0,217,255,.25);background:rgba(0,217,255,.06);font:10px 'JetBrains Mono',monospace;letter-spacing:.12em}
+.state-led{width:7px;height:7px;border-radius:50%;background:#38bdf8;box-shadow:0 0 10px #38bdf8}
+.state-led.led-processing,.state-led.led-executing{background:#00d9ff;box-shadow:0 0 12px #00d9ff}
+.state-led.led-analyzing{background:#a855f7;box-shadow:0 0 12px #a855f7}
+.state-led.led-success{background:#10b981;box-shadow:0 0 12px #10b981}
+.state-led.led-error{background:#ef4444;box-shadow:0 0 12px #ef4444}
+.state-led.led-offline{background:#64748b;box-shadow:none}
+
+.hud-top-right{display:flex;align-items:center;gap:8px}
+.hud-chip{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:8px;border:1px solid rgba(255,255,255,.1);background:rgba(255,255,255,.03);font:9px 'JetBrains Mono',monospace;color:#9bb0bf;letter-spacing:.08em}
+.hud-icon-btn{position:relative;width:32px;height:32px;border-radius:8px;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.04);color:#b8cbd8;display:grid;place-items:center;cursor:pointer;transition:.2s}
+.hud-icon-btn:hover{border-color:#00d9ff;color:#00d9ff}
+.hud-badge{position:absolute;top:-5px;right:-5px;min-width:16px;height:16px;border-radius:999px;background:#f59e0b;color:#05080d;font:700 9px 'JetBrains Mono',monospace;display:grid;place-items:center;padding:0 4px}
+
+.hud-middle{flex:1;display:flex;align-items:center;justify-content:space-between;gap:18px;min-height:0;padding:12px 0}
+.hud-center-spacer{flex:1;pointer-events:none}
+
+.hud-left-nav{width:225px;max-height:100%;overflow:auto;padding:14px;border:1px solid rgba(56,189,248,.16);background:rgba(4,9,16,.54);backdrop-filter:blur(16px);border-radius:14px}
+.hud-section-label{font:9px 'JetBrains Mono',monospace;letter-spacing:.15em;color:#6c8496;display:flex;align-items:center;gap:6px}
+.hud-nav-list{display:flex;flex-direction:column;gap:5px;margin-top:10px}
+.hud-nav-item{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:10px;border:1px solid transparent;background:transparent;text-align:left;cursor:pointer;transition:.2s}
+.hud-nav-item:hover,.hud-nav-item.is-active{border-color:color-mix(in srgb,var(--mod-color) 45%,transparent);background:color-mix(in srgb,var(--mod-color) 11%,transparent)}
+.hud-nav-icon{width:28px;height:28px;border-radius:8px;border:1px solid rgba(255,255,255,.1);display:grid;place-items:center;color:var(--mod-color)}
+.hud-nav-text{display:flex;flex-direction:column;gap:1px}
+.hud-nav-text b{font:600 12px/1.2 'Space Grotesk',sans-serif;color:#e6f0f6}
+.hud-nav-text small{font:9px 'JetBrains Mono',monospace;color:#6d8393}
+
+.hud-right-panel{width:295px;max-height:100%;overflow:auto;display:flex;flex-direction:column;gap:10px;padding:14px;border:1px solid rgba(56,189,248,.16);background:rgba(4,9,16,.56);backdrop-filter:blur(16px);border-radius:14px}
+.hud-panel-head{display:flex;justify-content:space-between;align-items:center}
+.hud-inspector-btn{display:inline-flex;align-items:center;gap:5px;border:1px solid rgba(0,217,255,.35);background:rgba(0,217,255,.1);color:#00d9ff;border-radius:7px;padding:4px 8px;font:9px 'JetBrains Mono',monospace;cursor:pointer}
+.hud-card{border:1px solid rgba(255,255,255,.08);background:rgba(255,255,255,.025);border-radius:10px;padding:10px 12px}
+.hud-kv{display:flex;justify-content:space-between;font:9px 'JetBrains Mono',monospace;color:#7890a1;margin-bottom:4px}
+.hud-kv b{color:#e2eff7}
+.hud-op{font-size:11px;color:#b8cddb;margin-top:6px;line-height:1.45}
+.hud-progress-track{height:3px;border-radius:999px;background:rgba(255,255,255,.08);margin-top:8px;overflow:hidden}
+.hud-progress-fill{height:100%;background:linear-gradient(90deg,#00d9ff,#a855f7);transition:width .3s ease}
+.hud-pipe-list{display:flex;flex-direction:column;gap:6px;margin-top:8px}
+.hud-pipe-item{display:flex;align-items:center;gap:7px;font-size:11px;color:#cbdbe6}
+.hud-output-card pre{margin:8px 0 0;max-height:150px;overflow:auto;white-space:pre-wrap;font:10px/1.5 'JetBrains Mono',monospace;color:#bfe7f5}
+.hud-event-list{display:flex;flex-direction:column;gap:6px;margin-top:8px}
+.hud-event-row{display:flex;align-items:center;gap:7px;font-size:10px;color:#9eb5c4}
+.hud-event-row small{margin-left:auto;font:8px 'JetBrains Mono',monospace;color:#5f7484}
+.hud-event-dot{width:5px;height:5px;border-radius:50%;background:#00d9ff;flex-shrink:0}
+
+.hud-command-wrap{width:min(740px,100%);margin:0 auto;display:flex;flex-direction:column;align-items:center;gap:8px}
+.hud-router-hint{display:inline-flex;align-items:center;gap:6px;padding:4px 11px;border-radius:999px;border:1px solid rgba(0,217,255,.3);background:rgba(4,12,22,.75);font:9px 'JetBrains Mono',monospace;color:#8be5ff}
+.hud-command-bar{width:100%;display:flex;align-items:center;gap:8px;padding:8px 10px;border:1px solid rgba(56,189,248,.28);background:rgba(4,10,18,.72);backdrop-filter:blur(18px);border-radius:14px;box-shadow:0 16px 50px rgba(0,0,0,.55);transition:.25s}
+.hud-command-bar.is-busy{border-color:#00d9ff;box-shadow:0 0 30px rgba(0,217,255,.25)}
+.hud-command-bar input{flex:1;background:none;border:0;outline:0;color:#eef6fb;font-size:13px}
+.hud-command-bar input::placeholder{color:#5e7688}
+.hud-mode-btn{border:1px solid rgba(255,255,255,.15);background:rgba(255,255,255,.05);border-radius:8px;padding:6px 10px;font:9px 'JetBrains Mono',monospace;color:#7fdfff;cursor:pointer}
+.hud-mic-btn,.hud-submit-btn{width:34px;height:34px;border-radius:9px;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.05);color:#b7cbd8;display:grid;place-items:center;cursor:pointer}
+.hud-mic-btn.active{border-color:#2dd4bf;color:#2dd4bf;box-shadow:0 0 14px rgba(45,212,191,.35)}
+.hud-submit-btn{background:#00d9ff;color:#031018;border-color:#00d9ff}
+.hud-submit-btn:disabled{opacity:.35;cursor:not-allowed}
+.hud-voice-viz{display:flex;align-items:center;gap:3px;height:24px;padding:0 4px}
+.hud-voice-viz i{display:block;width:3px;border-radius:999px;background:#2dd4bf;transition:height .08s ease}
+
+.inspector-drawer{width:min(980px,96vw);max-height:86vh;overflow:auto;border:1px solid rgba(56,189,248,.25);background:#070d16ee;backdrop-filter:blur(20px);border-radius:16px;padding:22px;box-shadow:0 30px 90px #000}
+.inspector-body{margin-top:14px}
+.sleep-overlay{position:fixed;inset:0;z-index:20;display:grid;place-items:center;pointer-events:auto}
+.hud-wake-btn{display:inline-flex;align-items:center;gap:8px;padding:11px 20px;border-radius:999px;border:1px solid rgba(0,217,255,.5);background:rgba(4,12,22,.85);color:#00d9ff;font:11px 'JetBrains Mono',monospace;letter-spacing:.14em;cursor:pointer;box-shadow:0 0 30px rgba(0,217,255,.25)}
+
+@media(max-width:980px){.hud-left-nav,.hud-right-panel,.hud-state-banner{display:none}}

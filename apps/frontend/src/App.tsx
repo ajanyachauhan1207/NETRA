@@ -1,28 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import gsap from 'gsap';
+import { Eye, X } from 'lucide-react';
+import { sharedAnimationEngine } from './engine/AnimationEngine';
+import { type NetraAnimState } from './engine/ColorController';
+import { mapEventToState, netraEventBridge, type NetraEvent } from './engine/EventBridge';
+import { useVoiceAmplitude } from './hooks/useVoiceAmplitude';
 import {
-  Activity,
-  ArrowUpRight,
-  AudioLines,
-  CalendarClock,
-  ChevronDown,
-  Command,
-  Eye,
-  Hexagon,
-  Layers3,
-  Network,
-  Plus,
-  Settings2,
-  ShieldCheck,
-  Sparkles,
-  TerminalSquare,
-  X,
-} from 'lucide-react';
-import {
-  agents,
   netraApi,
   streamJob,
-  type AgentId,
   type ApprovalItem,
   type AuditEntry,
   type GraphSummary,
@@ -34,45 +19,37 @@ import {
   type WorkflowTemplate,
   type WorkspaceFileItem,
 } from './lib/netra';
+import { EyeScene } from './components/Eye/EyeScene';
+import { ActivityPanel } from './components/HUD/ActivityPanel';
+import { CommandBar } from './components/HUD/CommandBar';
+import { ModuleNav, NETRA_MODULES, type ModuleDef } from './components/HUD/ModuleNav';
+import { TopBar } from './components/HUD/TopBar';
 import { AgentSubdomains } from './components/AgentSubdomains';
 import { AutomationsPanel } from './components/AutomationsPanel';
 import { CommandPalette } from './components/CommandPalette';
 import { MemoryPanel } from './components/MemoryPanel';
-import { NeuralField } from './components/NeuralField';
-import { NeuralIris } from './components/NeuralIris';
-import { SandTransition } from './components/SandTransition';
 import { SettingsModal } from './components/SettingsModal';
 import { SystemsPanel } from './components/SystemsPanel';
 import { WorkspacePanel } from './components/WorkspacePanel';
 
-const navItems = [
-  { id: 'overview', label: 'Overview', icon: Eye },
-  { id: 'agents', label: 'Agent field', icon: Network },
-  { id: 'workspace', label: 'Workspace', icon: TerminalSquare },
-  { id: 'memory', label: 'Memory', icon: Layers3 },
-  { id: 'automations', label: 'Automate', icon: CalendarClock },
-  { id: 'systems', label: 'Systems', icon: Activity },
-] as const;
-type View = (typeof navItems)[number]['id'];
-
 export default function App() {
-  const [view, setView] = useState<View>('overview');
-  const [activeAgent, setActiveAgent] = useState<AgentId | 'core'>('core');
-  const [selectedPlugin, setSelectedPlugin] = useState<string | null>(null);
-  const [prompt, setPrompt] = useState('');
-  const [mode, setMode] = useState<'task' | 'plan'>('plan');
-  const [running, setRunning] = useState(false);
-  const [notice, setNotice] = useState('');
-  const [impulse, setImpulse] = useState({ key: 0, color: '#65d9d0', glow: '101,217,208', kind: 'wake' });
-  const [history, setHistory] = useState<string[]>([
-    'NETRA core initialized',
-    'Shared intelligence layer standing by',
-    'Eight specialist agents available',
-  ]);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const streamCleanupRef = useRef<(() => void) | null>(null);
 
+  const [animState, setAnimState] = useState<NetraAnimState>('idle');
+  const [activeModule, setActiveModule] = useState<ModuleDef>(NETRA_MODULES[0]);
+  const [selectedPlugin, setSelectedPlugin] = useState<string | null>(null);
+  const [currentOp, setCurrentOp] = useState('Awaiting directive · Perception Core nominal');
+  const [events, setEvents] = useState<NetraEvent[]>([]);
+  const [asleep, setAsleep] = useState(false);
+
+  const [prompt, setPrompt] = useState('');
+  const [mode, setMode] = useState<'plan' | 'task'>('plan');
   const [apiStatus, setApiStatus] = useState<'checking' | 'online' | 'auth' | 'offline'>('checking');
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [inspectorOpen, setInspectorOpen] = useState(false);
+  const [notice, setNotice] = useState('');
 
   const [plugins, setPlugins] = useState<PluginInfo[]>([]);
   const [templates, setTemplates] = useState<WorkflowTemplate[]>([]);
@@ -86,49 +63,67 @@ export default function App() {
   const [schedules, setSchedules] = useState<ScheduleItem[]>([]);
   const [auditEntries, setAuditEntries] = useState<AuditEntry[]>([]);
   const [dockPrediction, setDockPrediction] = useState<RouterPrediction | null>(null);
-  const [listening, setListening] = useState(false);
-  const [typingPulse, setTypingPulse] = useState(0);
-  const [isTyping, setIsTyping] = useState(false);
-  const [dockFocused, setDockFocused] = useState(false);
-  const typingTimerRef = useRef<number | null>(null);
 
-  const streamCleanupRef = useRef<(() => void) | null>(null);
+  const { listening, amplitude: voiceAmp, start: toggleVoice } = useVoiceAmplitude((transcript) => {
+    setPrompt((prev) => (prev ? `${prev} ${transcript}` : transcript));
+  });
 
-  const selected = useMemo(() => agents.find((agent) => agent.id === activeAgent), [activeAgent]);
-  const predictedAgent = useMemo(
-    () =>
-      activeAgent === 'core' && dockPrediction?.agent?.agent
-        ? agents.find((a) => a.id === dockPrediction.agent?.agent)
-        : undefined,
-    [activeAgent, dockPrediction]
-  );
-  const effectiveAgent = selected ?? predictedAgent;
-  const accent = effectiveAgent?.color ?? '#65d9d0';
-  const accentGlow = effectiveAgent?.glow ?? '101,217,208';
-  const activeName = selectedPlugin ? selectedPlugin.toUpperCase() : effectiveAgent?.name ?? 'NETRA CORE';
+  // Subscribe AnimationEngine & HUD to EventBridge
+  useEffect(() => {
+    const unsub = netraEventBridge.subscribe((ev) => {
+      setEvents((prev) => [ev, ...prev].slice(0, 20));
+      const mapped = mapEventToState(ev.type);
+      if (mapped) {
+        setAnimState(mapped);
+        sharedAnimationEngine.setState(mapped, ev.irisColor);
+      } else if (ev.type === 'IMPULSE_SURGE') {
+        sharedAnimationEngine.triggerWave(ev.intensity ?? 1.0, 1);
+      }
+      if (ev.message) setCurrentOp(ev.message);
+    });
+    return unsub;
+  }, []);
 
-  function handlePromptChange(nextValue: string) {
-    setPrompt(nextValue);
-    setTypingPulse((p) => p + 1);
-    setIsTyping(true);
-    if (typingTimerRef.current) window.clearTimeout(typingTimerRef.current);
-    typingTimerRef.current = window.setTimeout(() => setIsTyping(false), 950);
-  }
+  // GSAP Cinematic Startup Sequence
+  useEffect(() => {
+    const ctx = gsap.context(() => {
+      gsap.set('.hud-fade', { opacity: 0, y: 12 });
+      const tl = gsap.timeline();
+      tl.to(sharedAnimationEngine, {
+        startupProgress: 1,
+        duration: 1.5,
+        ease: 'power3.out',
+      }).to(
+        '.hud-fade',
+        {
+          opacity: 1,
+          y: 0,
+          duration: 0.75,
+          stagger: 0.08,
+          ease: 'power2.out',
+        },
+        '-=0.55'
+      );
+    }, rootRef);
+    return () => ctx.revert();
+  }, []);
 
-  function triggerImpulse(agentId: AgentId | 'core' = activeAgent, kind = 'action') {
-    const agent = agents.find((item) => item.id === agentId);
-    setImpulse((current) => ({
-      key: current.key + 1,
-      color: agent?.color ?? '#65d9d0',
-      glow: agent?.glow ?? '101,217,208',
-      kind,
-    }));
-  }
-
-  function navigate(next: View) {
-    setView(next);
-    triggerImpulse(activeAgent, 'navigation');
-  }
+  // Reflect voice listening state in the 3D Eye
+  useEffect(() => {
+    if (listening) {
+      netraEventBridge.emit({
+        type: 'AI_LISTENING',
+        module: activeModule.id,
+        message: 'Listening to microphone input…',
+      });
+    } else if (animState === 'listening') {
+      netraEventBridge.emit({
+        type: 'AI_IDLE',
+        module: activeModule.id,
+        message: 'Voice input captured · Standing by',
+      });
+    }
+  }, [listening, activeModule.id, animState]);
 
   const refreshAll = useCallback(async () => {
     try {
@@ -136,6 +131,10 @@ export default function App() {
       setApiStatus('online');
     } catch {
       setApiStatus('offline');
+      netraEventBridge.emit({
+        type: 'AI_OFFLINE',
+        message: 'Backend offline — 3D Perception Core in standby',
+      });
       return;
     }
 
@@ -159,10 +158,7 @@ export default function App() {
     if (ap.status === 'fulfilled') setApprovals(ap.value || []);
     if (sc.status === 'fulfilled') setSchedules(sc.value.schedules || []);
 
-    if (
-      pl.status === 'rejected' &&
-      String(pl.reason).toLowerCase().includes('api key')
-    ) {
+    if (pl.status === 'rejected' && String(pl.reason).toLowerCase().includes('api key')) {
       setApiStatus('auth');
     }
 
@@ -170,18 +166,16 @@ export default function App() {
       const au = await netraApi.listAudit(30);
       setAuditEntries(au.entries || []);
     } catch {
-      // viewer/runner tokens won't have admin audit access; ignore silently
+      // non-admin tokens omit audit log
     }
   }, []);
 
   useEffect(() => {
     refreshAll();
-    return () => {
-      streamCleanupRef.current?.();
-    };
+    return () => streamCleanupRef.current?.();
   }, [refreshAll]);
 
-  // Ctrl+K / Cmd+K Quick Command Palette
+  // Ctrl+K Quick Palette
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
@@ -193,7 +187,7 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  // Debounced live Neural Router preview in Command Dock
+  // Debounced Neural Router preview
   useEffect(() => {
     const q = prompt.trim();
     if (q.length < 4 || apiStatus !== 'online') {
@@ -211,40 +205,63 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [prompt, apiStatus]);
 
-  async function executeDirective(overridePrompt?: string, overrideMode?: 'task' | 'plan', overrideAgent?: string | null) {
-    const value = (overridePrompt ?? prompt).trim();
-    if (!value || running) return;
-    const runMode = overrideMode ?? mode;
-    const target = overrideAgent !== undefined ? overrideAgent : selectedPlugin || (activeAgent === 'core' ? null : activeAgent);
+  function handleSelectModule(mod: ModuleDef) {
+    setActiveModule(mod);
+    setSelectedPlugin(null);
+    netraEventBridge.emit({
+      type: 'IMPULSE_SURGE',
+      module: mod.id,
+      irisColor: mod.color,
+      intensity: 1.15,
+      message: `Switched to ${mod.label}`,
+    });
+    sharedAnimationEngine.colors.setState(animState, mod.color);
+    if (mod.id === 'memory' || mod.id === 'automation' || mod.id === 'system') {
+      setInspectorOpen(true);
+    }
+  }
 
-    setRunning(true);
-    setNotice('');
+  async function executeDirective(overridePrompt?: string, overrideMode?: 'task' | 'plan') {
+    const value = (overridePrompt ?? prompt).trim();
+    if (!value) return;
+    const runMode = overrideMode ?? mode;
+    const target = selectedPlugin || activeModule.agent;
+
     setResultText('');
-    setView('workspace');
-    triggerImpulse(activeAgent, 'transmit');
-    setHistory((items) => [`${runMode.toUpperCase()} · ${value}`, ...items].slice(0, 8));
+    setNotice('');
+    netraEventBridge.emit({
+      type: 'AI_PROCESSING',
+      module: activeModule.id,
+      intensity: 1.2,
+      message: `Processing: "${value.slice(0, 48)}${value.length > 48 ? '…' : ''}"`,
+    });
 
     if (runMode === 'task' || target) {
       try {
         const res = await netraApi.runTask(value, target);
         setResultText(res.result || JSON.stringify(res, null, 2));
-        setNotice(
-          res.status === 'pending_approval'
-            ? `Approval required (${res.approval_id}) — review in Systems.`
-            : `Completed via ${res.agent}.`
-        );
-        setHistory((items) => [`Completed · ${res.agent}`, ...items].slice(0, 8));
-        refreshAll();
-      } catch (err) {
-        setNotice(err instanceof Error ? err.message : 'Task failed');
-      } finally {
-        setRunning(false);
+        netraEventBridge.emit({
+          type: 'AI_SUCCESS',
+          module: activeModule.id,
+          message:
+            res.status === 'pending_approval'
+              ? `Approval required (${res.approval_id})`
+              : `Completed via ${res.agent}`,
+        });
         setPrompt('');
+        refreshAll();
+        window.setTimeout(() => {
+          netraEventBridge.emit({ type: 'AI_IDLE', message: 'Standing by' });
+        }, 2600);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Execution failed';
+        setNotice(msg);
+        netraEventBridge.emit({ type: 'AI_ERROR', module: activeModule.id, message: msg });
       }
       return;
     }
 
-    // Multi-agent plan via async job + live SSE stream
+    // Multi-agent plan via SSE stream
     setPipeline([]);
     try {
       const job = await netraApi.submitJob(value, 'plan');
@@ -252,10 +269,12 @@ export default function App() {
       streamCleanupRef.current = streamJob(job.job_id, {
         onProgress(ev) {
           if (ev.event === 'plan_step_start' && ev.step && ev.agent) {
-            const ag = ev.agent as AgentId;
-            if (agents.some((a) => a.id === ag)) {
-              triggerImpulse(ag, 'agent');
-            }
+            netraEventBridge.emit({
+              type: ev.agent === 'data' || ev.agent === 'research' ? 'AI_ANALYZING' : 'AI_EXECUTING',
+              module: ev.agent,
+              intensity: 1.3,
+              message: `Step ${ev.step}: ${ev.agent.toUpperCase()} — ${ev.task || ''}`,
+            });
             setPipeline((prev) => {
               const next = [...prev];
               const idx = next.findIndex((n) => n.step === ev.step);
@@ -273,11 +292,7 @@ export default function App() {
             setPipeline((prev) =>
               prev.map((n) =>
                 n.step === ev.step
-                  ? {
-                      ...n,
-                      status: ev.status === 'flagged' ? 'flagged' : 'ok',
-                      summary: ev.summary,
-                    }
+                  ? { ...n, status: ev.status === 'flagged' ? 'flagged' : 'ok', summary: ev.summary }
                   : n
               )
             );
@@ -285,506 +300,242 @@ export default function App() {
         },
         onUpdate(updated) {
           if (updated.status === 'completed') {
-            setRunning(false);
             const resObj = updated.result as Record<string, unknown> | undefined;
             setResultText(String(resObj?.final_answer || JSON.stringify(resObj, null, 2)));
-            setNotice('Plan execution completed.');
-            setHistory((items) => [`Plan completed · ${updated.job_id}`, ...items].slice(0, 8));
+            netraEventBridge.emit({
+              type: 'AI_SUCCESS',
+              module: activeModule.id,
+              message: `Plan ${updated.job_id} completed`,
+            });
             refreshAll();
+            window.setTimeout(() => {
+              netraEventBridge.emit({ type: 'AI_IDLE', message: 'Standing by' });
+            }, 3000);
           } else if (updated.status === 'failed' || updated.status === 'cancelled') {
-            setRunning(false);
-            setNotice(updated.error || `Job ${updated.status}`);
+            const msg = updated.error || `Job ${updated.status}`;
+            setNotice(msg);
+            netraEventBridge.emit({ type: 'AI_ERROR', message: msg });
           }
         },
         onError(err) {
-          setRunning(false);
           setNotice(err.message);
+          netraEventBridge.emit({ type: 'AI_ERROR', message: err.message });
         },
       });
       setPrompt('');
     } catch (err) {
-      setRunning(false);
-      setNotice(err instanceof Error ? err.message : 'Failed to start plan job');
+      const msg = err instanceof Error ? err.message : 'Failed to submit plan';
+      setNotice(msg);
+      netraEventBridge.emit({ type: 'AI_ERROR', message: msg });
     }
   }
 
-  function handleVoiceToggle() {
-    const SpeechRec =
-      (window as unknown as { SpeechRecognition?: new () => any; webkitSpeechRecognition?: new () => any })
-        .SpeechRecognition ||
-      (window as unknown as { webkitSpeechRecognition?: new () => any }).webkitSpeechRecognition;
-
-    if (!SpeechRec) {
-      setNotice('Voice dictation is not supported in this browser.');
-      return;
-    }
-    const rec = new SpeechRec();
-    rec.lang = 'en-US';
-    rec.interimResults = false;
-    setListening(true);
-    rec.onresult = (event: any) => {
-      const transcript = event?.results?.[0]?.[0]?.transcript || '';
-      if (transcript) {
-        setPrompt((prev) => (prev ? `${prev} ${transcript}` : transcript));
-        triggerImpulse(activeAgent, 'input');
-      }
-    };
-    rec.onerror = () => setListening(false);
-    rec.onend = () => setListening(false);
-    rec.start();
+  function handleShutdown() {
+    gsap.to('.hud-fade', { opacity: 0, y: 10, duration: 0.45, ease: 'power2.in' });
+    gsap.to(sharedAnimationEngine, {
+      closingProgress: 1,
+      duration: 0.9,
+      ease: 'power3.inOut',
+      onComplete: () => setAsleep(true),
+    });
   }
 
-  const pendingCount = approvals.filter((a) => a.status === 'pending').length;
+  function handleWake() {
+    setAsleep(false);
+    gsap.to(sharedAnimationEngine, { closingProgress: 0, duration: 1.0, ease: 'power3.out' });
+    gsap.to('.hud-fade', { opacity: 1, y: 0, duration: 0.65, stagger: 0.06, ease: 'power2.out' });
+  }
+
+  const pendingApprovals = useMemo(() => approvals.filter((a) => a.status === 'pending').length, [approvals]);
 
   return (
-    <main
-      className="app-shell"
-      style={{ '--accent': accent, '--accent-rgb': accentGlow } as React.CSSProperties}
-    >
-      <NeuralField
-        accentRgb={accentGlow}
-        impulseKey={impulse.key}
-        running={running}
+    <div ref={rootRef} className="netra-viewport">
+      {/* Full-Screen Dominant 3D Eye Scene */}
+      <EyeScene
+        onClickEye={() =>
+          netraEventBridge.emit({
+            type: 'IMPULSE_SURGE',
+            intensity: 1.3,
+            message: 'Manual neural pulse triggered',
+          })
+        }
       />
-      <SandTransition triggerKey={view} accentRgb={accentGlow} />
-      <div className="ambient ambient-one" />
-      <div className="ambient ambient-two" />
-      <div className="grain" />
 
-      <header className="topbar">
-        <button className="brand" onClick={() => navigate('overview')} aria-label="NETRA home">
-          <span className="brand-mark">
-            <Eye size={20} strokeWidth={1.6} />
-          </span>
-          <span className="brand-word">
-            NETRA<span className="brand-period">.</span>
-            <small>NEURAL INTELLIGENCE</small>
-          </span>
-        </button>
+      {/* Holographic Command Centre HUD Overlay */}
+      <div className="hud-overlay">
+        <TopBar
+          apiStatus={apiStatus}
+          animState={animState}
+          pendingApprovals={pendingApprovals}
+          onOpenSettings={() => setSettingsOpen(true)}
+          onOpenSystem={() => {
+            setActiveModule(NETRA_MODULES.find((m) => m.id === 'system')!);
+            setInspectorOpen(true);
+          }}
+          onShutdown={handleShutdown}
+        />
 
-        <div className="top-center">
-          <span className={`live-dot status-${apiStatus}`} /> CORE LINK{' '}
-          <span className="top-divider">/</span>{' '}
-          <span className="muted">
-            {apiStatus === 'online'
-              ? 'FASTAPI CONNECTED'
-              : apiStatus === 'auth'
-                ? 'AUTH REQUIRED'
-                : apiStatus === 'checking'
-                  ? 'PROBING…'
-                  : 'BACKEND OFFLINE'}
-          </span>
+        <div className="hud-middle">
+          <ModuleNav activeModule={activeModule.id} onSelectModule={handleSelectModule} />
+
+          <div className="hud-center-spacer" />
+
+          <ActivityPanel
+            activeModule={activeModule}
+            animState={animState}
+            currentOp={currentOp}
+            pipeline={pipeline}
+            events={events}
+            resultText={resultText}
+            onOpenInspector={() => setInspectorOpen(true)}
+          />
         </div>
 
-        <div className="top-actions">
-          <button
-            className="environment-pill compact-pill"
-            onClick={() => setPaletteOpen(true)}
-            title="Quick Command Palette (Ctrl+K)"
-          >
-            <Command size={12} /> CTRL+K
-          </button>
-          <button
-            className="icon-button"
-            title="API Key & RBAC Settings"
-            onClick={() => {
-              setSettingsOpen(true);
-              triggerImpulse('core', 'settings');
-            }}
-          >
-            <Settings2 size={17} />
-          </button>
-          <button
-            className="avatar"
-            aria-label="Approvals & Integrity"
-            onClick={() => navigate('systems')}
-            title={pendingCount > 0 ? `${pendingCount} pending approvals` : 'Systems & Integrity'}
-          >
-            {pendingCount > 0 ? pendingCount : 'N'}
-          </button>
-        </div>
-      </header>
+        <CommandBar
+          prompt={prompt}
+          onChangePrompt={(v) => {
+            setPrompt(v);
+            sharedAnimationEngine.targetGaze.x = 0;
+            sharedAnimationEngine.targetGaze.y = -0.35;
+            sharedAnimationEngine.triggerWave(0.45, 1);
+          }}
+          onFocusChange={(focused) => {
+            sharedAnimationEngine.targetGaze.y = focused ? -0.35 : 0;
+          }}
+          onSubmit={() => executeDirective()}
+          animState={animState}
+          mode={mode}
+          onToggleMode={() => setMode((m) => (m === 'plan' ? 'task' : 'plan'))}
+          listening={listening}
+          voiceAmp={voiceAmp}
+          onToggleVoice={async () => {
+            const ok = await toggleVoice();
+            if (!ok && !listening) {
+              setNotice('Microphone unavailable or permission denied.');
+            }
+          }}
+          prediction={dockPrediction}
+        />
+      </div>
 
-      <aside className="rail" aria-label="Main navigation">
-        <div className="rail-group">
-          {navItems.map(({ id, label, icon: Icon }) => (
-            <button
-              key={id}
-              className={`rail-button ${view === id ? 'selected' : ''}`}
-              onClick={() => navigate(id)}
-              title={label}
-              aria-label={label}
-            >
-              <Icon size={19} />
-              <span>{label}</span>
-            </button>
-          ))}
-        </div>
-        <div className="rail-bottom">
-          <button
-            className="rail-button"
-            title="System status"
-            onClick={() => {
-              navigate('systems');
-              triggerImpulse('security', 'integrity');
-            }}
-          >
-            <ShieldCheck size={19} />
-            <span>Integrity</span>
-          </button>
-          <div className="rail-version">V.01.0</div>
-        </div>
-      </aside>
-
-      <section className="main-stage">
-        <div className="stage-heading">
-          <div>
-            <div className="eyebrow">
-              <span className="eyebrow-line" /> AUTONOMOUS INTELLIGENCE ENVIRONMENT
-            </div>
-            <h1>
-              {view === 'overview' ? (
-                <>
-                  See <em>beyond</em><span>.</span>
-                </>
-              ) : view === 'agents' ? (
-                <>
-                  The <em>agent</em> field<span>.</span>
-                </>
-              ) : view === 'workspace' ? (
-                <>
-                  Enter a <em>directive</em><span>.</span>
-                </>
-              ) : view === 'memory' ? (
-                <>
-                  Collective <em>memory</em><span>.</span>
-                </>
-              ) : view === 'automations' ? (
-                <>
-                  Autonomous <em>triggers</em><span>.</span>
-                </>
-              ) : (
-                <>
-                  System <em>observability</em><span>.</span>
-                </>
-              )}
-            </h1>
-            <p className="stage-subtitle">
-              {view === 'overview'
-                ? 'One intelligence. Multiple perspectives. A wider field of understanding.'
-                : 'Explore the systems and capabilities that make NETRA.'}
-            </p>
-          </div>
-          <button
-            className="environment-pill"
-            onClick={() => {
-              refreshAll();
-              triggerImpulse(activeAgent, 'environment');
-            }}
-          >
-            <span className="pulse-ring" />{' '}
-            {apiStatus === 'online' ? 'ENVIRONMENT ACTIVE' : 'RECONNECT CORE'}{' '}
-            <ChevronDown size={13} />
+      {/* Wake Overlay when collapsed into pupil */}
+      {asleep && (
+        <div className="sleep-overlay">
+          <button className="hud-wake-btn" onClick={handleWake}>
+            <Eye size={16} /> WAKE NETRA
           </button>
         </div>
+      )}
 
-        {(view === 'overview' || view === 'agents') && (
-          <div className="hero-grid">
-            <NeuralIris
-              accentColor={accent}
-              accentRgb={accentGlow}
-              impulseColor={impulse.color}
-              impulseRgb={impulse.glow}
-              impulseKind={impulse.kind}
-              impulseKey={impulse.key}
-              typingPulse={typingPulse}
-              isTyping={isTyping || dockFocused}
-              running={running}
-              pluginsCount={plugins.length}
-              activeName={activeName}
-              onScorePulse={() => triggerImpulse(activeAgent, 'agent')}
-            />
-
-            <div className="right-column">
-              <div className="identity-card">
-                <div className="card-index">
-                  SYSTEM IDENTITY <span>01—08</span>
-                </div>
-                <div className="identity-symbol">
-                  <Hexagon size={25} />
-                  <Eye size={14} />
-                </div>
-                <h3>
-                  नेत्र <span>/ NETRA</span>
-                </h3>
-                <p>
-                  From the Sanskrit word for <em>eye</em> — a symbol of vision, awareness and the ability to perceive what lies beyond the obvious.
-                </p>
-                <div className="identity-rule" />
-                <div className="identity-footer">
-                  <span>THINK · RESEARCH · ACT</span>
-                  <Sparkles size={15} />
-                </div>
-              </div>
-
-              <div className="signal-card">
-                <div className="card-index">
-                  INTELLIGENCE SIGNAL <span>{metrics ? `${metrics.total_runs} RUNS` : 'LIVE'}</span>
-                </div>
-                <div className="signal-value">
-                  08<span> / {String(8 + plugins.length).padStart(2, '0')}</span>
-                </div>
-                <div className="signal-caption">CORE + ECOSYSTEM AGENTS</div>
-                <div className={`signal-bars ${running ? 'is-live' : ''}`}>
-                  {Array.from({ length: 28 }, (_, i) => (
-                    <i
-                      key={i}
-                      style={
-                        {
-                          height: `${12 + ((i * 17 + 9) % 37)}px`,
-                          opacity: 0.35 + (i % 5) * 0.12,
-                          '--bar-delay': `${i * 55}ms`,
-                        } as React.CSSProperties
-                      }
-                    />
-                  ))}
-                </div>
-                <div className="signal-footer">
-                  <span>
-                    <i /> {memoryStats ? `${memoryStats.total_chunks} MEM CHUNKS` : 'CORE READY'}
-                  </span>
-                  <span>{graph ? `${graph.nodes ?? 0} GRAPH NODES` : 'GRAPH READY'}</span>
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {(view === 'overview' || view === 'agents') && (
-          <section className="agent-section">
-            <div className="section-heading">
-              <div>
-                <div className="eyebrow">02 / SPECIALIZED PERCEPTION</div>
-                <h2>
-                  Eight perspectives. <span>One intelligence.</span>
-                </h2>
-              </div>
-              <button className="text-link" onClick={() => navigate('agents')}>
-                EXPLORE AGENTS <ArrowUpRight size={14} />
+      {/* Contextual Full Module Inspector Drawer */}
+      {inspectorOpen && (
+        <div className="modal-backdrop" onClick={() => setInspectorOpen(false)}>
+          <div className="inspector-drawer" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-head">
+              <span className="modal-title">{activeModule.label.toUpperCase()} · MODULE INSPECTOR</span>
+              <button className="icon-button" onClick={() => setInspectorOpen(false)}>
+                <X size={16} />
               </button>
             </div>
-            <div className="agent-grid">
-              {agents.map((agent, index) => (
-                <motion.button
-                  key={agent.id}
-                  initial={{ opacity: 0, y: 12 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.28, delay: index * 0.04 }}
-                  whileHover={{ y: -3, scale: 1.015 }}
-                  whileTap={{ scale: 0.98 }}
-                  className={`agent-tile ${activeAgent === agent.id ? 'agent-selected' : ''}`}
-                  style={{ '--agent': agent.color, '--agent-rgb': agent.glow } as React.CSSProperties}
-                  onClick={() => {
-                    const next = activeAgent === agent.id ? 'core' : agent.id;
-                    setActiveAgent(next);
-                    setSelectedPlugin(null);
-                    triggerImpulse(next, 'agent');
-                  }}
-                >
-                  <span className="agent-number">0{index + 1}</span>
-                  <span className="agent-orb">
-                    <i />
-                  </span>
-                  <span className="agent-info">
-                    <b>{agent.name}</b>
-                    <small>{agent.role}</small>
-                  </span>
-                  <ArrowUpRight className="agent-arrow" size={15} />
-                </motion.button>
-              ))}
+            <div className="inspector-body">
+              {activeModule.id === 'memory' || activeModule.id === 'knowledge' ? (
+                <MemoryPanel memoryStats={memoryStats} graph={graph} onRefresh={refreshAll} />
+              ) : activeModule.id === 'automation' ? (
+                <AutomationsPanel
+                  schedules={schedules}
+                  templates={templates}
+                  onRefresh={refreshAll}
+                  onNotify={setNotice}
+                />
+              ) : activeModule.id === 'system' ? (
+                <SystemsPanel
+                  metrics={metrics}
+                  approvals={approvals}
+                  auditEntries={auditEntries}
+                  onRefresh={refreshAll}
+                  onNotify={setNotice}
+                />
+              ) : (
+                <>
+                  <AgentSubdomains
+                    activeAgent={(activeModule.agent as any) || 'core'}
+                    plugins={plugins}
+                    selectedPlugin={selectedPlugin}
+                    onSelectPlugin={setSelectedPlugin}
+                    onPickPrompt={(chip, targetAgent) => {
+                      setSelectedPlugin(targetAgent);
+                      setPrompt(chip);
+                      setMode('task');
+                      setInspectorOpen(false);
+                    }}
+                  />
+                  <WorkspacePanel
+                    prompt={prompt}
+                    setPrompt={setPrompt}
+                    mode={mode}
+                    setMode={setMode}
+                    activeAgent={(activeModule.agent as any) || 'core'}
+                    selectedPlugin={selectedPlugin}
+                    running={animState === 'processing' || animState === 'analyzing'}
+                    notice={notice}
+                    history={events.map((e) => e.message || e.type)}
+                    templates={templates}
+                    pipeline={pipeline}
+                    resultText={resultText}
+                    files={files}
+                    onSubmit={() => {
+                      setInspectorOpen(false);
+                      executeDirective();
+                    }}
+                    onRefreshTemplates={refreshAll}
+                    onRefreshFiles={refreshAll}
+                    onNotify={setNotice}
+                  />
+                </>
+              )}
             </div>
-          </section>
-        )}
-
-        <AnimatePresence mode="wait">
-          <motion.div
-            key={view}
-            className="stage-3d-wrap"
-            initial={{ opacity: 0, rotateX: 12, rotateY: -6, scale: 0.94, filter: 'blur(7px)' }}
-            animate={{ opacity: 1, rotateX: 0, rotateY: 0, scale: 1, filter: 'blur(0px)' }}
-            exit={{ opacity: 0, rotateX: -12, rotateY: 6, scale: 1.04, filter: 'blur(7px)' }}
-            transition={{ duration: 0.42, ease: [0.22, 1, 0.36, 1] }}
-          >
-            {view === 'agents' && (
-              <AgentSubdomains
-                activeAgent={activeAgent}
-                plugins={plugins}
-                selectedPlugin={selectedPlugin}
-                onSelectPlugin={(name) => {
-                  setSelectedPlugin(name);
-                  triggerImpulse(activeAgent, 'agent');
-                }}
-                onPickPrompt={(chip, targetAgent) => {
-                  setSelectedPlugin(targetAgent);
-                  setPrompt(chip);
-                  setMode('task');
-                  setView('workspace');
-                  triggerImpulse(activeAgent, 'transmit');
-                }}
-              />
-            )}
-
-            {view === 'workspace' && (
-              <WorkspacePanel
-                prompt={prompt}
-                setPrompt={(v) => {
-                  setPrompt(v);
-                  triggerImpulse(activeAgent, 'input');
-                }}
-                mode={mode}
-                setMode={setMode}
-                activeAgent={activeAgent}
-                selectedPlugin={selectedPlugin}
-                running={running}
-                notice={notice}
-                history={history}
-                templates={templates}
-                pipeline={pipeline}
-                resultText={resultText}
-                files={files}
-                onSubmit={() => executeDirective()}
-                onRefreshTemplates={refreshAll}
-                onRefreshFiles={refreshAll}
-                onNotify={setNotice}
-              />
-            )}
-
-            {view === 'memory' && (
-              <MemoryPanel memoryStats={memoryStats} graph={graph} onRefresh={refreshAll} />
-            )}
-
-            {view === 'automations' && (
-              <AutomationsPanel
-                schedules={schedules}
-                templates={templates}
-                onRefresh={refreshAll}
-                onNotify={setNotice}
-              />
-            )}
-
-            {view === 'systems' && (
-              <SystemsPanel
-                metrics={metrics}
-                approvals={approvals}
-                auditEntries={auditEntries}
-                onRefresh={refreshAll}
-                onNotify={setNotice}
-              />
-            )}
-          </motion.div>
-        </AnimatePresence>
-
-        <section className={`command-dock ${isTyping || dockFocused ? 'is-active' : ''}`}>
-          <div className="dock-leading">
-            <span className="dock-icon">
-              <Command size={16} />
-            </span>
-            <span>
-              <b>Direct the intelligence</b>
-              <small>
-                {dockPrediction?.agent?.agent
-                  ? `Neural Router → ${dockPrediction.agent.agent.toUpperCase()} (${dockPrediction.risk?.sensitive ? 'SENSITIVE' : 'SAFE'})`
-                  : `Target: ${activeName}`}
-              </small>
-            </span>
           </div>
-          <div className="dock-input">
-            <input
-              value={prompt}
-              onFocus={() => setDockFocused(true)}
-              onBlur={() => setDockFocused(false)}
-              onChange={(e) => {
-                handlePromptChange(e.target.value);
-                triggerImpulse(activeAgent, 'input');
-              }}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey) executeDirective();
-              }}
-              placeholder="Ask NETRA to think, research, build… (Ctrl+K for palette)"
-            />
-            <button
-              className="dock-send"
-              onClick={() => executeDirective()}
-              disabled={!prompt.trim() || running}
-              aria-label="Send task"
-            >
-              <ArrowUpRight size={17} />
-            </button>
-          </div>
-          <button
-            className={`dock-voice ${listening ? 'is-listening' : ''}`}
-            title="Voice dictation"
-            onClick={handleVoiceToggle}
-          >
-            <AudioLines size={17} />
-          </button>
-        </section>
+        </div>
+      )}
 
-        <footer className="footer">
-          <span>
-            NETRA <b>·</b> NEURAL ENGINE FOR THINKING, RESEARCH & AUTONOMY
-          </span>
-          <span>BUILT TO PERCEIVE WHAT OTHERS OVERLOOK</span>
-        </footer>
-      </section>
-
-      <SettingsModal
-        open={settingsOpen}
-        onClose={() => setSettingsOpen(false)}
-        onSaved={refreshAll}
-      />
+      <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} onSaved={refreshAll} />
 
       <CommandPalette
         open={paletteOpen}
         onClose={() => setPaletteOpen(false)}
         plugins={plugins}
         templates={templates}
-        onNavigate={navigate}
-        onSelectAgent={(id, pluginName) => {
-          setActiveAgent(id);
+        onNavigate={(v) => {
+          const map: Record<string, ModuleDef['id']> = {
+            overview: 'chat',
+            agents: 'knowledge',
+            workspace: 'code',
+            memory: 'memory',
+            automations: 'automation',
+            systems: 'system',
+          };
+          const mod = NETRA_MODULES.find((m) => m.id === map[v]) || NETRA_MODULES[0];
+          handleSelectModule(mod);
+        }}
+        onSelectAgent={(_id, pluginName) => {
           setSelectedPlugin(pluginName ?? null);
-          triggerImpulse(id, 'agent');
+          setInspectorOpen(true);
         }}
         onRunTemplate={(tpl) => {
           setPrompt(tpl.task);
           setMode(tpl.mode === 'task' ? 'task' : 'plan');
-          setView('workspace');
+          executeDirective(tpl.task, tpl.mode === 'task' ? 'task' : 'plan');
         }}
       />
 
-      <AnimatePresence>
-        {notice && view !== 'workspace' && (
-          <motion.div
-            className="toast"
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 12 }}
-          >
-            <span className="toast-mark">
-              <Plus size={14} />
-            </span>
-            {notice}
-            <button
-              onClick={() => {
-                setNotice('');
-                triggerImpulse('core', 'dismiss');
-              }}
-            >
-              <X size={14} />
-            </button>
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </main>
+      {notice && (
+        <div className="toast">
+          <span>{notice}</span>
+          <button onClick={() => setNotice('')}>
+            <X size={14} />
+          </button>
+        </div>
+      )}
+    </div>
   );
 }
