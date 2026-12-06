@@ -88,7 +88,7 @@ export function SettingsModal({ open, onClose, onSaved }: Props) {
         <div className="audio-settings-box">
           <div className="audio-settings-head">
             <span className="modal-title">
-              <Volume2 size={15} /> SPATIAL AUDIO &amp; SOUNDSCAPE
+              <Volume2 size={15} /> SPATIAL AUDIO ({audioManager.getEngineState().toUpperCase()})
             </span>
             <div style={{ display: 'flex', gap: 6 }}>
               <button

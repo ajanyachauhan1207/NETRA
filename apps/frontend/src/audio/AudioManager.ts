@@ -77,6 +77,10 @@ class NetraAudioManager {
     return { ...this.prefs };
   }
 
+  public getEngineState(): string {
+    return this.ctx ? this.ctx.state : 'uninitialized';
+  }
+
   public subscribe(fn: () => void): () => void {
     this.listeners.add(fn);
     return () => this.listeners.delete(fn);
@@ -104,7 +108,7 @@ class NetraAudioManager {
     const nextMuted = !this.prefs.muted;
     this.updatePrefs({ muted: nextMuted });
     if (!nextMuted) {
-      this.play('activate', 0);
+      this.play('complete', 0);
     }
     return nextMuted;
   }
@@ -232,38 +236,47 @@ class NetraAudioManager {
     const ctx = this.ensureContext();
     if (!ctx || !this.masterGain) return;
 
-    const start = ctx.currentTime + delay;
-    const osc = ctx.createOscillator();
-    const filter = ctx.createBiquadFilter();
-    const gain = ctx.createGain();
+    const trigger = () => {
+      if (!this.masterGain) return;
+      const start = ctx.currentTime + delay;
+      const osc = ctx.createOscillator();
+      const filter = ctx.createBiquadFilter();
+      const gain = ctx.createGain();
 
-    osc.type = type;
-    osc.frequency.setValueAtTime(freqStart, start);
-    if (freqEnd !== freqStart) {
-      osc.frequency.exponentialRampToValueAtTime(Math.max(20, freqEnd), start + duration);
-    }
+      osc.type = type;
+      osc.frequency.setValueAtTime(freqStart, start);
+      if (freqEnd !== freqStart) {
+        osc.frequency.exponentialRampToValueAtTime(Math.max(20, freqEnd), start + duration);
+      }
 
-    filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(2200, start);
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(2400, start);
 
-    gain.gain.setValueAtTime(0.0001, start);
-    gain.gain.linearRampToValueAtTime(gainPeak, start + Math.min(0.025, duration * 0.25));
-    gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.linearRampToValueAtTime(gainPeak, start + Math.min(0.025, duration * 0.25));
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
 
-    osc.connect(filter);
-    filter.connect(gain);
+      osc.connect(filter);
+      filter.connect(gain);
 
-    if (typeof ctx.createStereoPanner === 'function') {
-      const panner = ctx.createStereoPanner();
-      panner.pan.setValueAtTime(Math.max(-0.6, Math.min(0.6, pan)), start);
-      gain.connect(panner);
-      panner.connect(this.masterGain);
+      if (typeof ctx.createStereoPanner === 'function') {
+        const panner = ctx.createStereoPanner();
+        panner.pan.setValueAtTime(Math.max(-0.6, Math.min(0.6, pan)), start);
+        gain.connect(panner);
+        panner.connect(this.masterGain);
+      } else {
+        gain.connect(this.masterGain);
+      }
+
+      osc.start(start);
+      osc.stop(start + duration + 0.03);
+    };
+
+    if (ctx.state === 'suspended') {
+      ctx.resume().then(trigger).catch(() => {});
     } else {
-      gain.connect(this.masterGain);
+      trigger();
     }
-
-    osc.start(start);
-    osc.stop(start + duration + 0.03);
   }
 
   public play(id: SoundEventId, pan = 0): void {

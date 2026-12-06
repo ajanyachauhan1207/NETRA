@@ -126,7 +126,10 @@ def dashboard() -> HTMLResponse:
     """Serve the NETRA Neural Iris frontend (or classic dashboard fallback)."""
     spa_index = _FRONTEND_DIST / "index.html"
     if spa_index.is_file():
-        return HTMLResponse(spa_index.read_text(encoding="utf-8"))
+        return HTMLResponse(
+            spa_index.read_text(encoding="utf-8"),
+            headers={"Cache-Control": "no-store"},
+        )
     if _DASHBOARD.is_file():
         return HTMLResponse(_DASHBOARD.read_text(encoding="utf-8"))
     return HTMLResponse("<h1>NETRA API</h1><p>Dashboard not found.</p>")
