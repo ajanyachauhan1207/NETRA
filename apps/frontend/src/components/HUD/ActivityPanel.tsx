@@ -1,7 +1,7 @@
-import { CheckCircle2, Loader2, Maximize2, Terminal } from 'lucide-react';
+import { CheckCircle2, ExternalLink, Globe, Loader2, Maximize2, Terminal } from 'lucide-react';
 import type { NetraAnimState } from '../../engine/ColorController';
 import type { NetraEvent } from '../../engine/EventBridge';
-import type { PipelineNode } from '../../lib/netra';
+import type { PipelineNode, SearchSource } from '../../lib/netra';
 import type { ModuleDef } from './ModuleNav';
 
 type Props = {
@@ -11,6 +11,7 @@ type Props = {
   pipeline: PipelineNode[];
   events: NetraEvent[];
   resultText: string;
+  searchSources: SearchSource[];
   onOpenInspector: () => void;
 };
 
@@ -21,10 +22,16 @@ export function ActivityPanel({
   pipeline,
   events,
   resultText,
+  searchSources,
   onOpenInspector,
 }: Props) {
   const doneCount = pipeline.filter((p) => p.status === 'ok').length;
-  const pct = pipeline.length > 0 ? Math.round((doneCount / pipeline.length) * 100) : animState === 'processing' ? 45 : 0;
+  const pct =
+    pipeline.length > 0
+      ? Math.round((doneCount / pipeline.length) * 100)
+      : animState === 'processing' || animState === 'analyzing'
+        ? 45
+        : 0;
 
   return (
     <aside className="hud-right-panel hud-fade">
@@ -81,6 +88,33 @@ export function ActivityPanel({
             <Terminal size={11} /> AI OUTPUT
           </div>
           <pre>{resultText}</pre>
+        </div>
+      )}
+
+      {/* Search Engine Citations */}
+      {searchSources.length > 0 && (
+        <div className="hud-card hud-sources-card">
+          <div className="hud-section-label">
+            <Globe size={11} /> SEARCH SOURCES ({searchSources.length})
+          </div>
+          <div className="hud-sources-list">
+            {searchSources.slice(0, 6).map((src, i) => (
+              <div key={i} className="hud-source-item">
+                <div className="hud-source-head">
+                  <span className="hud-source-idx">[{i + 1}]</span>
+                  {src.url ? (
+                    <a href={src.url} target="_blank" rel="noreferrer" className="hud-source-link">
+                      <span>{src.title}</span>
+                      <ExternalLink size={10} />
+                    </a>
+                  ) : (
+                    <b>{src.title}</b>
+                  )}
+                </div>
+                <small>{src.snippet.slice(0, 120)}</small>
+              </div>
+            ))}
+          </div>
         </div>
       )}
 

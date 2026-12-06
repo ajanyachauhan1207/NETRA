@@ -17,12 +17,13 @@ import {
   type PluginInfo,
   type RouterPrediction,
   type ScheduleItem,
+  type SearchSource,
   type WorkflowTemplate,
   type WorkspaceFileItem,
 } from './lib/netra';
 import { EyeScene } from './components/Eye/EyeScene';
 import { ActivityPanel } from './components/HUD/ActivityPanel';
-import { CommandBar } from './components/HUD/CommandBar';
+import { CommandBar, type CommandMode, type ModelTier } from './components/HUD/CommandBar';
 import { ModuleNav, NETRA_MODULES, type ModuleDef } from './components/HUD/ModuleNav';
 import { TopBar } from './components/HUD/TopBar';
 import { AgentSubdomains } from './components/AgentSubdomains';
@@ -47,7 +48,9 @@ export default function App() {
   const [asleep, setAsleep] = useState(false);
 
   const [prompt, setPrompt] = useState('');
-  const [mode, setMode] = useState<'plan' | 'task'>('plan');
+  const [mode, setMode] = useState<CommandMode>('search');
+  const [tier, setTier] = useState<ModelTier>('balanced');
+  const [searchSources, setSearchSources] = useState<SearchSource[]>([]);
   const [apiStatus, setApiStatus] = useState<'checking' | 'online' | 'auth' | 'offline'>('checking');
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -225,24 +228,54 @@ export default function App() {
     }
   }
 
-  async function executeDirective(overridePrompt?: string, overrideMode?: 'task' | 'plan') {
+  async function executeDirective(overridePrompt?: string, overrideMode?: CommandMode) {
     const value = (overridePrompt ?? prompt).trim();
     if (!value) return;
     const runMode = overrideMode ?? mode;
     const target = selectedPlugin || activeModule.agent;
 
     setResultText('');
+    setSearchSources([]);
     setNotice('');
+
+    if (runMode === 'search') {
+      netraEventBridge.emit({
+        type: 'AI_ANALYZING',
+        module: activeModule.id,
+        intensity: 1.25,
+        message: `Searching web & memory: "${value.slice(0, 44)}${value.length > 44 ? '…' : ''}"`,
+      });
+      try {
+        const res = await netraApi.searchEngine(value, tier);
+        setResultText(res.answer || 'No results returned.');
+        setSearchSources(res.sources || []);
+        netraEventBridge.emit({
+          type: 'AI_SUCCESS',
+          module: activeModule.id,
+          message: `Search complete · ${res.sources?.length ?? 0} sources cited (${tier})`,
+        });
+        setPrompt('');
+        window.setTimeout(() => {
+          netraEventBridge.emit({ type: 'AI_IDLE', message: 'Standing by' });
+        }, 2800);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Search failed';
+        setNotice(msg);
+        netraEventBridge.emit({ type: 'AI_ERROR', module: activeModule.id, message: msg });
+      }
+      return;
+    }
+
     netraEventBridge.emit({
       type: 'AI_PROCESSING',
       module: activeModule.id,
       intensity: 1.2,
-      message: `Processing: "${value.slice(0, 48)}${value.length > 48 ? '…' : ''}"`,
+      message: `Processing (${tier}): "${value.slice(0, 48)}${value.length > 48 ? '…' : ''}"`,
     });
 
     if (runMode === 'task' || target) {
       try {
-        const res = await netraApi.runTask(value, target);
+        const res = await netraApi.runTask(value, target, tier);
         setResultText(res.result || JSON.stringify(res, null, 2));
         netraEventBridge.emit({
           type: 'AI_SUCCESS',
@@ -391,6 +424,7 @@ export default function App() {
             pipeline={pipeline}
             events={events}
             resultText={resultText}
+            searchSources={searchSources}
             onOpenInspector={() => setInspectorOpen(true)}
           />
         </div>
@@ -437,21 +471,25 @@ export default function App() {
           </div>
 
           <CommandBar
-          prompt={prompt}
-          onChangePrompt={(v) => {
-            setPrompt(v);
-            sharedAnimationEngine.targetGaze.x = 0;
-            sharedAnimationEngine.targetGaze.y = -0.35;
-            sharedAnimationEngine.triggerWave(0.45, 1);
-          }}
-          onFocusChange={(focused) => {
-            sharedAnimationEngine.targetGaze.y = focused ? -0.35 : 0;
-          }}
-          onSubmit={() => executeDirective()}
-          animState={animState}
-          mode={mode}
-          onToggleMode={() => setMode((m) => (m === 'plan' ? 'task' : 'plan'))}
-          listening={listening}
+            prompt={prompt}
+            onChangePrompt={(v) => {
+              setPrompt(v);
+              sharedAnimationEngine.targetGaze.x = 0;
+              sharedAnimationEngine.targetGaze.y = -0.35;
+              sharedAnimationEngine.triggerWave(0.45, 1);
+            }}
+            onFocusChange={(focused) => {
+              sharedAnimationEngine.targetGaze.y = focused ? -0.35 : 0;
+            }}
+            onSubmit={() => executeDirective()}
+            animState={animState}
+            mode={mode}
+            onChangeMode={setMode}
+            tier={tier}
+            onCycleTier={() =>
+              setTier((t) => (t === 'fast' ? 'balanced' : t === 'balanced' ? 'pro' : 'fast'))
+            }
+            listening={listening}
           voiceAmp={voiceAmp}
           onToggleVoice={async () => {
             const ok = await toggleVoice();
@@ -518,8 +556,8 @@ export default function App() {
                   <WorkspacePanel
                     prompt={prompt}
                     setPrompt={setPrompt}
-                    mode={mode}
-                    setMode={setMode}
+                    mode={mode === 'task' ? 'task' : 'plan'}
+                    setMode={(m) => setMode(m)}
                     activeAgent={(activeModule.agent as any) || 'core'}
                     selectedPlugin={selectedPlugin}
                     running={animState === 'processing' || animState === 'analyzing'}

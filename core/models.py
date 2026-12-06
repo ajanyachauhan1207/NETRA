@@ -29,6 +29,10 @@ class TaskRequest(BaseModel):
         default=None,
         description="Pause before sensitive tools. None lets the Neural Orchestrator decide.",
     )
+    tier: str = Field(
+        default="balanced",
+        description="Model tier: fast, balanced, or pro.",
+    )
 
 
 class TaskState(BaseModel):

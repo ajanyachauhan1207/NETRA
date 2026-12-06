@@ -1,6 +1,9 @@
-import { ArrowUpRight, Loader2, Mic, MicOff, Sparkles } from 'lucide-react';
+import { ArrowUpRight, Globe, Loader2, Mic, MicOff, Sparkles } from 'lucide-react';
 import type { NetraAnimState } from '../../engine/ColorController';
 import type { RouterPrediction } from '../../lib/netra';
+
+export type CommandMode = 'search' | 'plan' | 'task';
+export type ModelTier = 'fast' | 'balanced' | 'pro';
 
 type Props = {
   prompt: string;
@@ -8,8 +11,10 @@ type Props = {
   onFocusChange: (focused: boolean) => void;
   onSubmit: () => void;
   animState: NetraAnimState;
-  mode: 'plan' | 'task';
-  onToggleMode: () => void;
+  mode: CommandMode;
+  onChangeMode: (m: CommandMode) => void;
+  tier: ModelTier;
+  onCycleTier: () => void;
   listening: boolean;
   voiceAmp: number;
   onToggleVoice: () => void;
@@ -23,7 +28,9 @@ export function CommandBar({
   onSubmit,
   animState,
   mode,
-  onToggleMode,
+  onChangeMode,
+  tier,
+  onCycleTier,
   listening,
   voiceAmp,
   onToggleVoice,
@@ -33,7 +40,7 @@ export function CommandBar({
 
   return (
     <div className="hud-command-wrap hud-fade">
-      {prediction?.agent?.agent && (
+      {prediction?.agent?.agent && mode !== 'search' && (
         <div className="hud-router-hint">
           <Sparkles size={11} />
           <span>
@@ -44,8 +51,32 @@ export function CommandBar({
       )}
 
       <div className={`hud-command-bar ${busy ? 'is-busy' : ''} ${listening ? 'is-listening' : ''}`}>
-        <button className="hud-mode-btn" onClick={onToggleMode} title="Switch Plan / Direct Task">
-          {mode === 'plan' ? 'PLAN' : 'TASK'}
+        <div className="hud-mode-group" role="group" aria-label="Execution Mode">
+          {(['search', 'plan', 'task'] as CommandMode[]).map((m) => (
+            <button
+              key={m}
+              className={`hud-mode-btn ${mode === m ? 'is-selected' : ''}`}
+              onClick={() => onChangeMode(m)}
+              title={
+                m === 'search'
+                  ? 'AI Search Engine (Web + Memory + Citations)'
+                  : m === 'plan'
+                    ? 'Multi-Agent Plan'
+                    : 'Direct Single-Agent Task'
+              }
+            >
+              {m === 'search' && <Globe size={11} />}
+              <span>{m.toUpperCase()}</span>
+            </button>
+          ))}
+        </div>
+
+        <button
+          className="hud-tier-btn"
+          onClick={onCycleTier}
+          title="Model Tier: FAST (Flash-Lite) · BALANCED (Flash) · PRO (Gemini Pro)"
+        >
+          {tier.toUpperCase()}
         </button>
 
         <input
@@ -56,7 +87,11 @@ export function CommandBar({
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey) onSubmit();
           }}
-          placeholder="Direct NETRA — ask, analyze, code, or automate… (Ctrl+K for palette)"
+          placeholder={
+            mode === 'search'
+              ? 'Search the web & NETRA memory with cited AI answers…'
+              : 'Direct NETRA — ask, analyze, code, or automate… (Ctrl+K)'
+          }
         />
 
         {listening && (

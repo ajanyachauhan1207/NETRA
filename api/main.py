@@ -41,6 +41,7 @@ from core.plugins import get_plugin_module, list_plugins, load_plugins
 from core.policies import decide_approval, list_approvals
 from core.rbac import list_audit, record_audit, require_role
 from core.scheduler import create_schedule, delete_schedule, list_schedules, trigger_schedule
+from core.search_engine import run_search
 from core.templates import delete_template, list_templates, save_template
 from core.tools import WORKSPACE, _safe, project_workspace
 from core.trace import prune_logs
@@ -183,6 +184,24 @@ def search_memory(q: str = "", k: int = 4) -> dict:
     return {"query": q, "hits": memory_search(q, k=max(1, min(k, 20)))}
 
 
+class SearchRequest(BaseModel):
+    query: str
+    max_results: int = 6
+    tier: str = "balanced"
+
+
+@app.post("/search", dependencies=[Depends(_require_viewer)])
+def search_engine_post(body: SearchRequest) -> dict:
+    """AI Search Engine: combine live web search, shared memory, and synthesized answer."""
+    return run_search(body.query, max_results=body.max_results, tier=body.tier)
+
+
+@app.get("/search", dependencies=[Depends(_require_viewer)])
+def search_engine_get(q: str = "", max_results: int = 6, tier: str = "balanced") -> dict:
+    """GET variant of AI Search Engine."""
+    return run_search(q, max_results=max_results, tier=tier)
+
+
 @app.get("/metrics", dependencies=[Depends(_require_viewer)])
 def metrics() -> dict:
     """Aggregate platform-level execution metrics from logs/runs.jsonl."""
@@ -230,7 +249,7 @@ def create_task(body: TaskRequest) -> TaskResponse:
         mod = AGENTS.get(body.agent) or get_plugin_module(body.agent)
         if mod is None:
             raise HTTPException(status_code=404, detail=f"Unknown agent: {body.agent}")
-        out = mod.run(TaskState(task=body.task, agent=body.agent, require_approval=req_approval))
+        out = mod.run(TaskState(task=body.task, agent=body.agent, require_approval=req_approval, tier=body.tier))
         return TaskResponse(
             task=body.task,
             agent=body.agent,

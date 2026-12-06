@@ -368,3 +368,20 @@
 .iris-palette-pill{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;border:1px solid rgba(255,255,255,.1);background:rgba(255,255,255,.03);font:9px 'JetBrains Mono',monospace;letter-spacing:.09em;color:#9eb5c4;cursor:pointer;transition:.2s}
 .iris-palette-pill i{width:7px;height:7px;border-radius:50%;background:var(--pill-color);box-shadow:0 0 8px var(--pill-color)}
 .iris-palette-pill:hover,.iris-palette-pill.is-active{border-color:var(--pill-color);color:#eef6fb;background:color-mix(in srgb,var(--pill-color) 16%,transparent);box-shadow:0 0 14px color-mix(in srgb,var(--pill-color) 28%,transparent)}
+
+
+/* Search Engine Mode, Model Tier Pill & Citations */
+.hud-mode-group{display:flex;align-items:center;gap:3px;padding:2px;border-radius:9px;border:1px solid rgba(255,255,255,.1);background:rgba(255,255,255,.03)}
+.hud-mode-btn{display:inline-flex;align-items:center;gap:4px;border:0;background:transparent;border-radius:7px;padding:5px 8px;font:9px 'JetBrains Mono',monospace;color:#7e96a7;cursor:pointer;transition:.18s}
+.hud-mode-btn.is-selected{background:rgba(0,217,255,.16);color:#00d9ff}
+.hud-tier-btn{border:1px solid rgba(251,191,36,.35);background:rgba(251,191,36,.08);color:#fcd34d;border-radius:8px;padding:5px 9px;font:9px 'JetBrains Mono',monospace;cursor:pointer;white-space:nowrap}
+.hud-tier-btn:hover{border-color:#fbbf24;background:rgba(251,191,36,.18)}
+
+.hud-sources-list{display:flex;flex-direction:column;gap:8px;margin-top:8px;max-height:175px;overflow:auto}
+.hud-source-item{display:flex;flex-direction:column;gap:2px;padding-bottom:6px;border-bottom:1px solid rgba(255,255,255,.06)}
+.hud-source-head{display:flex;align-items:center;gap:6px;font-size:11px}
+.hud-source-idx{font:9px 'JetBrains Mono',monospace;color:#00d9ff}
+.hud-source-link{display:inline-flex;align-items:center;gap:4px;color:#dbeeff;text-decoration:none;font-weight:600;overflow:hidden}
+.hud-source-link span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hud-source-link:hover{color:#00d9ff}
+.hud-source-item small{font-size:10px;color:#7e94a4;line-height:1.35}

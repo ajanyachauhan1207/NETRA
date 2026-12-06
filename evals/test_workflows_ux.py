@@ -48,6 +48,23 @@ def main() -> None:
     classic_html = client.get("/classic").text
     results.append(("classic dashboard renders templatesBar and pipelineCard", "templatesBar" in classic_html and "pipelineCard" in classic_html))
 
+    # AI Search Engine endpoint (mocked DDGS + LLM)
+    from unittest.mock import patch as _patch
+    with _patch("core.search_engine.DDGS") as mock_ddgs, _patch("core.search_engine.ask", return_value="NETRA is an AI platform [1]."):
+        mock_ddgs.return_value.text.return_value = [
+            {"title": "NETRA Docs", "href": "https://example.com/netra", "body": "Modular AI orchestrator."}
+        ]
+        r_srch = client.post("/search", json={"query": "what is NETRA", "tier": "fast"})
+        sdata = r_srch.json()
+        results.append(
+            (
+                "POST /search returns synthesized answer and sources",
+                r_srch.status_code == 200
+                and "[1]" in sdata.get("answer", "")
+                and len(sdata.get("sources", [])) >= 1,
+            )
+        )
+
     failed = 0
     for name, ok in results:
         print(f"{'PASS' if ok else 'FAIL'} | {name}")

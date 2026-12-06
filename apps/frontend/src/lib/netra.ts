@@ -128,6 +128,20 @@ export type GraphSummary = {
   recent?: GraphEdge[];
 };
 
+export type SearchSource = {
+  title: string;
+  url: string;
+  snippet: string;
+  source: 'web' | 'memory';
+};
+
+export type SearchResponse = {
+  query: string;
+  answer: string;
+  sources: SearchSource[];
+  tier: string;
+};
+
 export type ScheduleItem = {
   schedule_id: string;
   name: string;
@@ -186,14 +200,19 @@ async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 export const netraApi = {
   getHealth: () => apiFetch<{ status: string }>('/health'),
-  runTask: (task: string, agent?: string | null) =>
+  runTask: (task: string, agent?: string | null, tier = 'balanced') =>
     apiFetch<{ task: string; agent: string; result: string; status: string; approval_id?: string | null }>(
       '/task',
       {
         method: 'POST',
-        body: JSON.stringify({ task, agent: agent && agent !== 'core' ? agent : null }),
+        body: JSON.stringify({ task, agent: agent && agent !== 'core' ? agent : null, tier }),
       }
     ),
+  searchEngine: (query: string, tier = 'balanced', max_results = 6) =>
+    apiFetch<SearchResponse>('/search', {
+      method: 'POST',
+      body: JSON.stringify({ query, tier, max_results }),
+    }),
   submitJob: (task: string, mode: 'task' | 'plan' = 'plan') =>
     apiFetch<JobStatus>('/jobs', {
       method: 'POST',
