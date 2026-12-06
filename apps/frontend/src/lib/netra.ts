@@ -200,18 +200,23 @@ async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 export const netraApi = {
   getHealth: () => apiFetch<{ status: string }>('/health'),
-  runTask: (task: string, agent?: string | null, tier = 'balanced') =>
+  runTask: (task: string, agent?: string | null, tier = 'balanced', depth = 'balanced') =>
     apiFetch<{ task: string; agent: string; result: string; status: string; approval_id?: string | null }>(
       '/task',
       {
         method: 'POST',
-        body: JSON.stringify({ task, agent: agent && agent !== 'core' ? agent : null, tier }),
+        body: JSON.stringify({ task, agent: agent && agent !== 'core' ? agent : null, tier, depth }),
       }
     ),
-  searchEngine: (query: string, tier = 'balanced', max_results = 6) =>
+  searchEngine: (query: string, tier = 'balanced', depth = 'balanced', max_results = 6) =>
     apiFetch<SearchResponse>('/search', {
       method: 'POST',
-      body: JSON.stringify({ query, tier, max_results }),
+      body: JSON.stringify({ query, tier, depth, max_results }),
+    }),
+  refineOutput: (text: string, action: string, instruction = '', tier = 'balanced') =>
+    apiFetch<{ action: string; result: string; tier: string }>('/output/refine', {
+      method: 'POST',
+      body: JSON.stringify({ text, action, instruction, tier }),
     }),
   submitJob: (task: string, mode: 'task' | 'plan' = 'plan') =>
     apiFetch<JobStatus>('/jobs', {

@@ -23,6 +23,7 @@ from core.config import get_settings
 from core.jobs import cancel_job, get_job, list_jobs, submit_job
 from core.knowledge_graph import summary as graph_summary
 from core.memory import search as memory_search, stats_dict as memory_stats
+from core.llm import ask
 from core.migrations import migration_status, run_migrations
 from core.neural_router import brain_status, predict_all, predict_risk, train_from_logs
 from core.models import (
@@ -188,18 +189,56 @@ class SearchRequest(BaseModel):
     query: str
     max_results: int = 6
     tier: str = "balanced"
+    depth: str = "balanced"
 
 
 @app.post("/search", dependencies=[Depends(_require_viewer)])
 def search_engine_post(body: SearchRequest) -> dict:
     """AI Search Engine: combine live web search, shared memory, and synthesized answer."""
-    return run_search(body.query, max_results=body.max_results, tier=body.tier)
+    return run_search(body.query, max_results=body.max_results, tier=body.tier, depth=body.depth)
 
 
 @app.get("/search", dependencies=[Depends(_require_viewer)])
-def search_engine_get(q: str = "", max_results: int = 6, tier: str = "balanced") -> dict:
+def search_engine_get(
+    q: str = "", max_results: int = 6, tier: str = "balanced", depth: str = "balanced"
+) -> dict:
     """GET variant of AI Search Engine."""
-    return run_search(q, max_results=max_results, tier=tier)
+    return run_search(q, max_results=max_results, tier=tier, depth=depth)
+
+
+class RefineRequest(BaseModel):
+    text: str
+    action: str = "improve"
+    instruction: str = ""
+    tier: str = "balanced"
+
+
+_REFINE_PROMPTS = {
+    "explain": "Explain the following content clearly with concrete intuition and no fluff:",
+    "rewrite": "Rewrite the following content to be clearer, sharper, and better structured:",
+    "expand": "Expand the following content with deeper reasoning, examples, and edge cases:",
+    "simplify": "Simplify the following content into plain, easy-to-understand language:",
+    "verify": "Critically verify the following claims, highlight assumptions, and note any gaps:",
+    "bullets": "Convert the following content into clean, scannable bullet points:",
+    "summarize": "Summarize the key takeaways of the following content concisely:",
+    "translate": "Translate the following content clearly (default to English if mixed, or Hindi/Spanish if requested):",
+    "continue": "Continue and naturally extend the following response without repeating what is already written:",
+    "improve": "Improve the clarity, accuracy, and formatting of the following response:",
+}
+
+
+@app.post("/output/refine", dependencies=[Depends(_require_viewer)])
+def refine_output(body: RefineRequest) -> dict:
+    """Refine, explain, expand, simplify, verify, summarize, or continue generated output."""
+    if not body.text.strip():
+        raise HTTPException(status_code=400, detail="Text is required")
+    guide = _REFINE_PROMPTS.get(body.action.lower(), _REFINE_PROMPTS["improve"])
+    extra = f"\nAdditional instruction: {body.instruction.strip()}" if body.instruction.strip() else ""
+    prompt = f"{guide}{extra}\n\nContent:\n{body.text.strip()}"
+    result = ask(prompt, tier=body.tier)
+    if result.startswith("LLM error:"):
+        raise HTTPException(status_code=503, detail=result)
+    return {"action": body.action, "result": result.strip(), "tier": body.tier}
 
 
 @app.get("/metrics", dependencies=[Depends(_require_viewer)])
@@ -245,11 +284,18 @@ def create_task(body: TaskRequest) -> TaskResponse:
             req_approval = bool(predict_risk(body.task)["sensitive"])
         except Exception:
             req_approval = False
+    task_text = body.task
+    if body.depth in ("concise", "detailed"):
+        task_text = (
+            f"{body.task}\n\n[Response depth: {body.depth}. "
+            + ("Be direct and brief." if body.depth == "concise" else "Provide structured depth and examples.")
+            + "]"
+        )
     if body.agent is not None:
         mod = AGENTS.get(body.agent) or get_plugin_module(body.agent)
         if mod is None:
             raise HTTPException(status_code=404, detail=f"Unknown agent: {body.agent}")
-        out = mod.run(TaskState(task=body.task, agent=body.agent, require_approval=req_approval, tier=body.tier))
+        out = mod.run(TaskState(task=task_text, agent=body.agent, require_approval=req_approval, tier=body.tier))
         return TaskResponse(
             task=body.task,
             agent=body.agent,
@@ -257,7 +303,7 @@ def create_task(body: TaskRequest) -> TaskResponse:
             status=out.get("status", "completed"),
             approval_id=out.get("approval_id"),
         )
-    return run_task(body.task, require_approval=req_approval)
+    return run_task(task_text, require_approval=req_approval, tier=body.tier)
 
 
 @app.get("/workspace/files", dependencies=[Depends(_require_viewer)])

@@ -1,21 +1,25 @@
 import { useRef, useState } from 'react';
-import { ArrowUpRight, FileText, Globe, Layers, Loader2, Mic, MicOff, Paperclip, Sparkles, X, Zap } from 'lucide-react';
+import { ArrowUpRight, FileText, Globe, Layers, Loader2, Mic, MicOff, Paperclip, Sparkles, Square, X, Zap } from 'lucide-react';
 import type { NetraAnimState } from '../../engine/ColorController';
 import type { RouterPrediction } from '../../lib/netra';
 
 export type CommandMode = 'search' | 'plan' | 'task';
 export type ModelTier = 'fast' | 'balanced' | 'pro';
+export type ResponseDepth = 'concise' | 'balanced' | 'detailed';
 
 type Props = {
   prompt: string;
   onChangePrompt: (val: string) => void;
   onFocusChange: (focused: boolean) => void;
   onSubmit: () => void;
+  onStop?: () => void;
   animState: NetraAnimState;
   mode: CommandMode;
   onChangeMode: (m: CommandMode) => void;
   tier: ModelTier;
   onChangeTier: (t: ModelTier) => void;
+  depth: ResponseDepth;
+  onChangeDepth: (d: ResponseDepth) => void;
   listening: boolean;
   voiceAmp: number;
   onToggleVoice: () => void;
@@ -36,6 +40,9 @@ export function CommandBar({
   onChangeMode,
   tier,
   onChangeTier,
+  depth,
+  onChangeDepth,
+  onStop,
   listening,
   voiceAmp,
   onToggleVoice,
@@ -124,6 +131,18 @@ export function CommandBar({
           <option value="pro">Deep · Gemini Pro</option>
         </select>
 
+        <select
+          className="hud-depth-select"
+          value={depth}
+          onChange={(e) => onChangeDepth(e.target.value as ResponseDepth)}
+          title="Response Depth: Concise, Balanced, or Detailed"
+          aria-label="Response Depth"
+        >
+          <option value="concise">Concise</option>
+          <option value="balanced">Balanced</option>
+          <option value="detailed">Detailed</option>
+        </select>
+
         <input
           value={prompt}
           onFocus={() => onFocusChange(true)}
@@ -181,14 +200,25 @@ export function CommandBar({
           {listening ? <MicOff size={15} /> : <Mic size={15} />}
         </button>
 
-        <button
-          className="hud-submit-btn"
-          onClick={onSubmit}
-          disabled={!prompt.trim() || busy}
-          aria-label="Submit directive"
-        >
-          {busy ? <Loader2 size={16} className="spin-icon" /> : <ArrowUpRight size={17} />}
-        </button>
+        {busy && onStop ? (
+          <button
+            className="hud-stop-btn"
+            onClick={onStop}
+            title="Stop generation"
+            aria-label="Stop generation"
+          >
+            <Square size={14} />
+          </button>
+        ) : (
+          <button
+            className="hud-submit-btn"
+            onClick={onSubmit}
+            disabled={!prompt.trim() || busy}
+            aria-label="Submit directive"
+          >
+            {busy ? <Loader2 size={16} className="spin-icon" /> : <ArrowUpRight size={17} />}
+          </button>
+        )}
       </div>
     </div>
   );

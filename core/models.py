@@ -33,6 +33,10 @@ class TaskRequest(BaseModel):
         default="balanced",
         description="Model tier: fast, balanced, or pro.",
     )
+    depth: str = Field(
+        default="balanced",
+        description="Response depth: concise, balanced, or detailed.",
+    )
 
 
 class TaskState(BaseModel):

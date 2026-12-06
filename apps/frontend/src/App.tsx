@@ -23,11 +23,11 @@ import {
   type WorkspaceFileItem,
 } from './lib/netra';
 import { EyeScene } from './components/Eye/EyeScene';
-import { ActivityPanel, type HistoryEntry } from './components/HUD/ActivityPanel';
-import { CommandBar, type CommandMode, type ModelTier } from './components/HUD/CommandBar';
+import { ActivityPanel, type HistoryEntry, type OutputViewMode } from './components/HUD/ActivityPanel';
+import { CommandBar, type CommandMode, type ModelTier, type ResponseDepth } from './components/HUD/CommandBar';
 import { GuideModal } from './components/HUD/GuideModal';
 import { ModuleNav, NETRA_MODULES, type ModuleDef } from './components/HUD/ModuleNav';
-import { OutputRenderer } from './components/HUD/OutputRenderer';
+import { type RefineAction } from './components/HUD/OutputRenderer';
 import { TopBar } from './components/HUD/TopBar';
 import { AgentSubdomains } from './components/AgentSubdomains';
 import { AutomationsPanel } from './components/AutomationsPanel';
@@ -53,12 +53,14 @@ export default function App() {
   const [prompt, setPrompt] = useState('');
   const [mode, setMode] = useState<CommandMode>('search');
   const [tier, setTier] = useState<ModelTier>('balanced');
+  const [depth, setDepth] = useState<ResponseDepth>('balanced');
+  const [outputViewMode, setOutputViewMode] = useState<OutputViewMode>('compact');
+  const [refining, setRefining] = useState(false);
   const [searchSources, setSearchSources] = useState<SearchSource[]>([]);
   const [apiStatus, setApiStatus] = useState<'checking' | 'online' | 'auth' | 'offline'>('checking');
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [inspectorOpen, setInspectorOpen] = useState(false);
-  const [outputModalOpen, setOutputModalOpen] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
   const [notice, setNotice] = useState('');
   const [attachedFiles, setAttachedFiles] = useState<string[]>([]);
@@ -254,21 +256,60 @@ export default function App() {
     }
   }
 
+  function saveHistoryList(next: HistoryEntry[]) {
+    setHistory(next);
+    try {
+      window.localStorage.setItem('netra_history_v1', JSON.stringify(next));
+    } catch {
+      // ignore storage quota
+    }
+  }
+
   function pushHistory(entry: Omit<HistoryEntry, 'id' | 'timestamp'>) {
     const full: HistoryEntry = {
       ...entry,
       id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       timestamp: new Date().toISOString(),
     };
-    setHistory((prev) => {
-      const next = [full, ...prev].slice(0, 30);
-      try {
-        window.localStorage.setItem('netra_history_v1', JSON.stringify(next));
-      } catch {
-        // ignore storage quota
+    saveHistoryList([full, ...history].slice(0, 40));
+  }
+
+  function handleStopGeneration() {
+    streamCleanupRef.current?.();
+    streamCleanupRef.current = null;
+    netraEventBridge.emit({ type: 'AI_IDLE', message: 'Generation stopped by user' });
+  }
+
+  async function handleRefineFull(action: 'continue' | 'improve' | 'simplify' | 'summarize' | 'translate') {
+    if (!resultText.trim() || refining) return;
+    setRefining(true);
+    try {
+      const res = await netraApi.refineOutput(resultText, action, '', tier);
+      if (action === 'continue') {
+        setResultText((prev) => `${prev}\n\n${res.result}`);
+      } else {
+        setResultText(res.result);
       }
-      return next;
-    });
+      setNotice(`Applied "${action}" refinement.`);
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : 'Refinement failed');
+    } finally {
+      setRefining(false);
+    }
+  }
+
+  async function handleRefineSelection(selectedText: string, action: RefineAction) {
+    if (!selectedText.trim() || refining) return;
+    setRefining(true);
+    try {
+      const res = await netraApi.refineOutput(selectedText, action, '', tier);
+      setResultText((prev) => `${prev}\n\n---\n\n### ${action.toUpperCase()} (Selected Excerpt)\n\n${res.result}`);
+      setNotice(`Generated "${action}" for selected text.`);
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : 'Selection refinement failed');
+    } finally {
+      setRefining(false);
+    }
   }
 
   async function handleAttachFiles(fileList: FileList | null) {
@@ -322,7 +363,7 @@ export default function App() {
         message: `Searching web & memory: "${rawValue.slice(0, 44)}${rawValue.length > 44 ? '…' : ''}"`,
       });
       try {
-        const res = await netraApi.searchEngine(rawValue, runTier);
+        const res = await netraApi.searchEngine(rawValue, runTier, depth);
         const ans = res.answer || 'No results returned.';
         const srcs = res.sources || [];
         setResultText(ans);
@@ -363,7 +404,7 @@ export default function App() {
 
     if (runMode === 'task' || target) {
       try {
-        const res = await netraApi.runTask(value, target, runTier);
+        const res = await netraApi.runTask(value, target, runTier, depth);
         const ans = res.result || JSON.stringify(res, null, 2);
         setResultText(ans);
         pushHistory({
@@ -536,6 +577,8 @@ export default function App() {
           <div className="hud-center-spacer" />
 
           <ActivityPanel
+            viewMode={outputViewMode}
+            onChangeViewMode={setOutputViewMode}
             activeModule={activeModule}
             animState={animState}
             currentOp={currentOp}
@@ -544,6 +587,7 @@ export default function App() {
             pipeline={pipeline}
             events={events}
             resultText={resultText}
+            refining={refining}
             searchSources={searchSources}
             history={history}
             onSelectHistory={(item) => {
@@ -555,19 +599,28 @@ export default function App() {
             onRerunHistory={(item) => {
               executeDirective(item.prompt, item.mode as CommandMode, item.tier as ModelTier);
             }}
+            onTogglePinHistory={(id) =>
+              saveHistoryList(history.map((h) => (h.id === id ? { ...h, pinned: !h.pinned } : h)))
+            }
+            onRenameHistory={(id, title) =>
+              saveHistoryList(history.map((h) => (h.id === id ? { ...h, title: title.trim() || h.prompt } : h)))
+            }
+            onSetProjectHistory={(id, project) =>
+              saveHistoryList(history.map((h) => (h.id === id ? { ...h, project } : h)))
+            }
+            onDeleteHistory={(id) => saveHistoryList(history.filter((h) => h.id !== id))}
             onClearHistory={() => {
-              setHistory([]);
-              try {
-                window.localStorage.removeItem('netra_history_v1');
-              } catch {
-                // ignore
-              }
+              saveHistoryList([]);
             }}
             onClearOutput={() => {
               setResultText('');
               setSearchSources([]);
             }}
-            onExpandOutput={() => setOutputModalOpen(true)}
+            onRegenerate={() => {
+              if (lastPrompt) executeDirective(lastPrompt, mode, tier);
+            }}
+            onRefineFull={handleRefineFull}
+            onRefineSelection={handleRefineSelection}
             onOpenInspector={() => setInspectorOpen(true)}
           />
         </div>
@@ -626,11 +679,14 @@ export default function App() {
               sharedAnimationEngine.targetGaze.y = focused ? -0.35 : 0;
             }}
             onSubmit={() => executeDirective()}
+            onStop={handleStopGeneration}
             animState={animState}
             mode={mode}
             onChangeMode={setMode}
             tier={tier}
             onChangeTier={setTier}
+            depth={depth}
+            onChangeDepth={setDepth}
             listening={listening}
             voiceAmp={voiceAmp}
             onToggleVoice={async () => {
@@ -654,50 +710,6 @@ export default function App() {
           <button className="hud-wake-btn" onClick={handleWake}>
             <Eye size={16} /> WAKE NETRA
           </button>
-        </div>
-      )}
-
-      {/* Wide Clean Output Reader Modal */}
-      {outputModalOpen && (
-        <div className="modal-backdrop" onClick={() => setOutputModalOpen(false)}>
-          <div className="output-reader-modal" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-head">
-              <span className="modal-title">
-                {activeModule.label.toUpperCase()} · SORTED OUTPUT VIEW
-              </span>
-              <button className="icon-button" onClick={() => setOutputModalOpen(false)}>
-                <X size={16} />
-              </button>
-            </div>
-            <div className={`output-reader-grid ${searchSources.length === 0 ? 'single-col' : ''}`}>
-              <div className="output-reader-main">
-                <OutputRenderer text={resultText} sources={searchSources} />
-              </div>
-              {searchSources.length > 0 && (
-                <div className="output-reader-sources">
-                  <div className="hud-section-label">CITATIONS ({searchSources.length})</div>
-                  <div className="hud-sources-list-clean" style={{ marginTop: 10 }}>
-                    {searchSources.map((src, i) => (
-                      <div key={i} className="hud-source-card">
-                        <div className="hud-source-head">
-                          <span className="hud-source-idx">[{i + 1}]</span>
-                          <span className="hud-source-tag">{src.source.toUpperCase()}</span>
-                          {src.url ? (
-                            <a href={src.url} target="_blank" rel="noreferrer" className="hud-source-link">
-                              <span>{src.title}</span>
-                            </a>
-                          ) : (
-                            <b className="hud-source-title">{src.title}</b>
-                          )}
-                        </div>
-                        <p>{src.snippet}</p>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
         </div>
       )}
 

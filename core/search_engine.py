@@ -8,6 +8,21 @@ from ddgs import DDGS
 from core.llm import ask
 from core.memory import search as memory_search
 
+_DEPTH_INSTRUCTIONS = {
+    "concise": (
+        "Response depth: CONCISE. Give a direct, high-signal answer in 2-5 crisp sentences or bullet points. "
+        "No filler, no unnecessary introduction."
+    ),
+    "balanced": (
+        "Response depth: BALANCED. Provide a clear, well-structured answer with useful context, "
+        "short headings or bullets where helpful, and zero fluff."
+    ),
+    "detailed": (
+        "Response depth: DETAILED. Provide a comprehensive, structured report with an Executive Summary, "
+        "key findings, supporting evidence/comparisons, and a clear conclusion."
+    ),
+}
+
 
 def _wikipedia_fallback(query: str, limit: int = 4) -> list[dict]:
     """Fetch search snippets from Wikipedia API if DDGS returns empty."""
@@ -45,13 +60,20 @@ def _wikipedia_fallback(query: str, limit: int = 4) -> list[dict]:
         return []
 
 
-def run_search(query: str, max_results: int = 6, tier: str = "balanced") -> dict:
-    """Search live web + local shared memory and synthesize a cited answer."""
+def run_search(
+    query: str,
+    max_results: int = 6,
+    tier: str = "balanced",
+    depth: str = "balanced",
+) -> dict:
+    """Search live web + local shared memory and synthesize a grounded, cited answer."""
     q = query.strip()
     if not q:
-        return {"query": q, "answer": "", "sources": [], "tier": tier}
+        return {"query": q, "answer": "", "sources": [], "tier": tier, "depth": depth}
 
     n = max(1, min(int(max_results), 10))
+    depth_key = depth if depth in _DEPTH_INSTRUCTIONS else "balanced"
+    depth_guide = _DEPTH_INSTRUCTIONS[depth_key]
     sources: list[dict] = []
 
     try:
@@ -92,18 +114,20 @@ def run_search(query: str, max_results: int = 6, tier: str = "balanced") -> dict
             context_lines.append(f"[{idx}] {src['title']}{loc}: {src['snippet']}")
         context = "\n".join(context_lines)
         prompt = (
-            "You are NETRA Search Engine. Answer the user's query concisely, clearly, and accurately "
-            "using the numbered search results below (and your own knowledge if results are partial). "
-            "Cite sources inline as [1], [2], etc.\n\n"
+            "You are NETRA Search Engine. Deliver an accurate, well-structured answer.\n"
+            f"{depth_guide}\n"
+            "Rules: Cite actual provided sources inline as [1], [2]. Never invent citations. "
+            "Distinguish verified facts from assumptions and avoid generic filler.\n\n"
             f"Query: {q}\n\n"
             f"Search Results:\n{context}\n\n"
             "Answer:"
         )
     else:
         prompt = (
-            "You are NETRA, an intelligent AI assistant and search engine. "
-            "Live web search returned no results, so answer the user's query directly, clearly, "
-            "and concisely using markdown headings or bullet points.\n\n"
+            "You are NETRA, an intelligent AI assistant and search engine.\n"
+            f"{depth_guide}\n"
+            "Live web search returned no external results, so answer directly and accurately "
+            "using clean Markdown structure without fabricating citations.\n\n"
             f"Query: {q}\n\n"
             "Answer:"
         )
@@ -125,4 +149,5 @@ def run_search(query: str, max_results: int = 6, tier: str = "balanced") -> dict
         "answer": answer.strip(),
         "sources": sources,
         "tier": tier,
+        "depth": depth_key,
     }

@@ -65,6 +65,15 @@ def main() -> None:
             )
         )
 
+    with _patch("api.main.ask", return_value="Simplified explanation."):
+        r_ref = client.post("/output/refine", json={"text": "Complex text", "action": "simplify", "tier": "fast"})
+        results.append(
+            (
+                "POST /output/refine simplifies output",
+                r_ref.status_code == 200 and r_ref.json().get("result") == "Simplified explanation.",
+            )
+        )
+
     failed = 0
     for name, ok in results:
         print(f"{'PASS' if ok else 'FAIL'} | {name}")
