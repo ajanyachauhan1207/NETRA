@@ -25,6 +25,7 @@ import { EyeScene } from './components/Eye/EyeScene';
 import { ActivityPanel } from './components/HUD/ActivityPanel';
 import { CommandBar, type CommandMode, type ModelTier } from './components/HUD/CommandBar';
 import { ModuleNav, NETRA_MODULES, type ModuleDef } from './components/HUD/ModuleNav';
+import { OutputRenderer } from './components/HUD/OutputRenderer';
 import { TopBar } from './components/HUD/TopBar';
 import { AgentSubdomains } from './components/AgentSubdomains';
 import { AutomationsPanel } from './components/AutomationsPanel';
@@ -55,6 +56,7 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [inspectorOpen, setInspectorOpen] = useState(false);
+  const [outputModalOpen, setOutputModalOpen] = useState(false);
   const [notice, setNotice] = useState('');
 
   const [plugins, setPlugins] = useState<PluginInfo[]>([]);
@@ -425,6 +427,11 @@ export default function App() {
             events={events}
             resultText={resultText}
             searchSources={searchSources}
+            onClearOutput={() => {
+              setResultText('');
+              setSearchSources([]);
+            }}
+            onExpandOutput={() => setOutputModalOpen(true)}
             onOpenInspector={() => setInspectorOpen(true)}
           />
         </div>
@@ -508,6 +515,50 @@ export default function App() {
           <button className="hud-wake-btn" onClick={handleWake}>
             <Eye size={16} /> WAKE NETRA
           </button>
+        </div>
+      )}
+
+      {/* Wide Clean Output Reader Modal */}
+      {outputModalOpen && (
+        <div className="modal-backdrop" onClick={() => setOutputModalOpen(false)}>
+          <div className="output-reader-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-head">
+              <span className="modal-title">
+                {activeModule.label.toUpperCase()} · SORTED OUTPUT VIEW
+              </span>
+              <button className="icon-button" onClick={() => setOutputModalOpen(false)}>
+                <X size={16} />
+              </button>
+            </div>
+            <div className={`output-reader-grid ${searchSources.length === 0 ? 'single-col' : ''}`}>
+              <div className="output-reader-main">
+                <OutputRenderer text={resultText} sources={searchSources} />
+              </div>
+              {searchSources.length > 0 && (
+                <div className="output-reader-sources">
+                  <div className="hud-section-label">CITATIONS ({searchSources.length})</div>
+                  <div className="hud-sources-list-clean" style={{ marginTop: 10 }}>
+                    {searchSources.map((src, i) => (
+                      <div key={i} className="hud-source-card">
+                        <div className="hud-source-head">
+                          <span className="hud-source-idx">[{i + 1}]</span>
+                          <span className="hud-source-tag">{src.source.toUpperCase()}</span>
+                          {src.url ? (
+                            <a href={src.url} target="_blank" rel="noreferrer" className="hud-source-link">
+                              <span>{src.title}</span>
+                            </a>
+                          ) : (
+                            <b className="hud-source-title">{src.title}</b>
+                          )}
+                        </div>
+                        <p>{src.snippet}</p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
         </div>
       )}
 
