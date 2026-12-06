@@ -18,6 +18,7 @@ SUITES = [
     "evals.test_rbac_migrations",
     "evals.test_plugins",
     "evals.test_ecosystem",
+    "evals.test_workflows_ux",
 ]
 
 

@@ -37,6 +37,7 @@ from core.plugins import get_plugin_module, list_plugins, load_plugins
 from core.policies import decide_approval, list_approvals
 from core.rbac import record_audit, require_role
 from core.scheduler import create_schedule, delete_schedule, list_schedules, trigger_schedule
+from core.templates import delete_template, list_templates, save_template
 from core.tools import WORKSPACE, _safe, project_workspace
 from core.trace import prune_logs
 
@@ -441,6 +442,61 @@ def schedules_delete(schedule_id: str) -> dict:
     if not delete_schedule(schedule_id):
         raise HTTPException(status_code=404, detail=f"Unknown schedule_id: {schedule_id}")
     return {"deleted": schedule_id}
+
+
+class TemplateRequest(BaseModel):
+    name: str
+    task: str
+    mode: str = "plan"
+    agents: list[str] = []
+
+
+@app.get("/templates")
+def templates_list() -> dict:
+    """List built-in and saved reusable workflow templates."""
+    return {"templates": list_templates()}
+
+
+@app.post("/templates", dependencies=[Depends(_require_runner)])
+def templates_save(body: TemplateRequest) -> dict:
+    """Save a reusable workflow template."""
+    return save_template(body.name, body.task, mode=body.mode, agents=body.agents)
+
+
+@app.delete("/templates/{template_id}", dependencies=[Depends(_require_admin)])
+def templates_delete(template_id: str) -> dict:
+    """Delete a user-saved workflow template."""
+    if not delete_template(template_id):
+        raise HTTPException(status_code=404, detail=f"Unknown or built-in template_id: {template_id}")
+    return {"deleted": template_id}
+
+
+class WebhookPayload(BaseModel):
+    task: str = ""
+    template_id: str = ""
+    mode: str = "plan"
+
+
+@app.post("/webhooks/{hook_name}", dependencies=[Depends(_require_runner)])
+def webhook_trigger(
+    hook_name: str,
+    body: WebhookPayload,
+    actor: tuple[str, str] = Depends(_require_runner),
+) -> dict:
+    """Trigger a NETRA task, plan, or workflow template from an external webhook."""
+    task_text = body.task.strip()
+    mode = body.mode
+    if body.template_id:
+        tpl = next((t for t in list_templates() if t["template_id"] == body.template_id), None)
+        if tpl is None:
+            raise HTTPException(status_code=404, detail=f"Unknown template_id: {body.template_id}")
+        task_text = tpl["task"]
+        mode = tpl["mode"]
+    if not task_text:
+        raise HTTPException(status_code=400, detail="Provide 'task' or 'template_id'")
+    job = submit_job(task_text, mode=mode)
+    record_audit(actor[0], actor[1], "webhook_trigger", f"{hook_name}:{job.job_id}")
+    return {"hook": hook_name, "job_id": job.job_id, "status": job.status, "mode": mode}
 
 
 @app.get("/admin/migrations", dependencies=[Depends(_require_admin)])

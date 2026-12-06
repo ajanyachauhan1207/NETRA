@@ -151,16 +151,23 @@
             <p id="secAbout"></p>
           </details>
           <div id="promptChips" class="chips"></div>
+          <div id="templatesBar" class="chips" style="margin-bottom:8px;"></div>
           <textarea id="prompt" placeholder="Describe what you want NETRA to do... (Press Ctrl+Enter to run)"></textarea>
           <div class="row">
             <label id="approvalWrap" class="muted">
               <input type="checkbox" id="reqApproval" /> Always require approval (unchecked = Neural Risk auto-gate)
             </label>
             <div style="display:flex; gap:8px;">
+              <button class="sm" onclick="saveCurrentTemplate()">Save Template</button>
               <button class="sm" onclick="submitBackground()">Run in Background</button>
               <button id="runBtn" class="primary" onclick="submitWork()">Run</button>
             </div>
           </div>
+        </div>
+
+        <div id="pipelineCard" class="card" style="display:none;">
+          <h2 style="margin:0 0 10px;">Live Pipeline View</h2>
+          <div id="pipelineNodes" style="display:flex; flex-wrap:wrap; align-items:center; gap:8px;"></div>
         </div>
 
         <div id="schedulePanel" class="card" style="display:none;">
@@ -692,6 +699,7 @@
               <div class="output-box">${renderMd(s.summary)}</div>
             </div>
           `).join("");
+          renderPipeline((res.structured_steps || []).map((s, i) => ({ step: i + 1, agent: s.agent, status: s.status })));
           body.innerHTML = `<div class="output-box">${renderMd(res.final)}</div>${stepsHtml}`;
         }
       } catch (e) {
@@ -765,6 +773,13 @@
         const es = new EventSource(`/jobs/${job.job_id}/stream`);
         es.addEventListener("progress", (ev) => {
           const p = JSON.parse(ev.data);
+          if (p.kind === "plan_step_start") {
+            _livePipeline[p.step] = { step: p.step, agent: p.agent, status: "working" };
+            renderPipeline(Object.values(_livePipeline).sort((a, b) => a.step - b.step));
+          } else if (p.kind === "plan_step_done") {
+            _livePipeline[p.step] = { step: p.step, agent: p.agent, status: p.status };
+            renderPipeline(Object.values(_livePipeline).sort((a, b) => a.step - b.step));
+          }
           const lbl = p.tool ? `${p.agent}: ${p.tool}` : `step ${p.step} (${p.agent})`;
           const box = document.getElementById("jobsList");
           const note = document.getElementById("jobProgress") || document.createElement("div");
@@ -862,8 +877,58 @@
       await loadSchedules();
     }
 
+    let _templates = [];
+    let _livePipeline = {};
+
+    function renderPipeline(nodes) {
+      const card = document.getElementById("pipelineCard");
+      const box = document.getElementById("pipelineNodes");
+      if (!nodes || !nodes.length) { card.style.display = "none"; return; }
+      card.style.display = "block";
+      box.innerHTML = nodes.map((n, idx) => {
+        const cls = n.status === "ok" ? "ok" : (n.status === "working" ? "warn" : "warn");
+        const arrow = idx < nodes.length - 1 ? `<span class="muted">&rarr;</span>` : "";
+        return `<div class="pill"><span class="badge ${cls}">S${n.step}</span> <strong>${escapeHtml(n.agent)}</strong> <span class="muted">${escapeHtml(n.status)}</span></div>${arrow}`;
+      }).join("");
+    }
+
+    async function loadTemplates() {
+      const bar = document.getElementById("templatesBar");
+      if (!bar) return;
+      try {
+        const data = await fetch("/templates").then(r => r.json());
+        _templates = data.templates || [];
+        bar.innerHTML = `<span class="muted" style="align-self:center;">Templates:</span>` + _templates.map((t, idx) =>
+          `<button class="chip" onclick="applyTemplate(${idx})">${escapeHtml(t.name)}</button>`
+        ).join("");
+      } catch {}
+    }
+
+    function applyTemplate(idx) {
+      const t = _templates[idx];
+      if (!t) return;
+      selectSection(t.mode === "plan" ? "plan" : "auto");
+      document.getElementById("prompt").value = t.task;
+      if (t.agents && t.agents.length) {
+        renderPipeline(t.agents.map((ag, i) => ({ step: i + 1, agent: ag, status: "ready" })));
+      }
+    }
+
+    async function saveCurrentTemplate() {
+      const task = document.getElementById("prompt").value.trim();
+      if (!task) return;
+      const name = task.slice(0, 32);
+      await fetch("/templates", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, task, mode: activeSection.mode, agents: activeSection.agent ? [activeSection.agent] : [] })
+      });
+      await loadTemplates();
+    }
+
     renderSections();
     loadPlugins();
+    loadTemplates();
     refreshStatus();
     loadApprovals();
     loadFiles();
