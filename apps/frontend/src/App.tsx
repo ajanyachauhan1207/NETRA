@@ -661,6 +661,7 @@ export default function App() {
                   onClick={() => {
                     setIrisDesign(spec.id);
                     sharedAnimationEngine.setIrisDesign(spec.id);
+                    audioManager.play('model', 0);
                     netraEventBridge.emit({
                       type: 'IMPULSE_SURGE',
                       irisColor: spec.primary,

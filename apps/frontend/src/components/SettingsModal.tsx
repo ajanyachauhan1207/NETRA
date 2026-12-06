@@ -90,12 +90,23 @@ export function SettingsModal({ open, onClose, onSaved }: Props) {
             <span className="modal-title">
               <Volume2 size={15} /> SPATIAL AUDIO &amp; SOUNDSCAPE
             </span>
-            <button
-              className={`hud-refine-chip ${audioPrefs.muted ? '' : 'is-active'}`}
-              onClick={() => audioManager.toggleMute()}
-            >
-              {audioPrefs.muted ? 'MUTED (ENABLE)' : 'ACTIVE (MUTE ALL)'}
-            </button>
+            <div style={{ display: 'flex', gap: 6 }}>
+              <button
+                className="hud-mini-btn"
+                onClick={() => {
+                  if (audioPrefs.muted) audioManager.updatePrefs({ muted: false });
+                  audioManager.play('complete', 0);
+                }}
+              >
+                TEST SOUND
+              </button>
+              <button
+                className={`hud-refine-chip ${audioPrefs.muted ? '' : 'is-active'}`}
+                onClick={() => audioManager.toggleMute()}
+              >
+                {audioPrefs.muted ? 'MUTED (ENABLE)' : 'ACTIVE (MUTE ALL)'}
+              </button>
+            </div>
           </div>
 
           <div className="audio-toggles-row">

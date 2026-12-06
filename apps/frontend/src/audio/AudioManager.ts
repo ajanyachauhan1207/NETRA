@@ -128,7 +128,7 @@ class NetraAudioManager {
       if (!AC) return null;
       this.ctx = new AC();
       this.masterGain = this.ctx.createGain();
-      this.masterGain.gain.value = 0;
+      this.masterGain.gain.value = this.prefs.muted ? 0 : this.prefs.masterVolume;
       this.masterGain.connect(this.ctx.destination);
       this.initAmbientDrone();
     }
@@ -143,29 +143,29 @@ class NetraAudioManager {
 
     this.ambientFilter = this.ctx.createBiquadFilter();
     this.ambientFilter.type = 'lowpass';
-    this.ambientFilter.frequency.value = 210;
-    this.ambientFilter.Q.value = 0.7;
+    this.ambientFilter.frequency.value = 380;
+    this.ambientFilter.Q.value = 0.8;
 
     this.ambientGain = this.ctx.createGain();
     this.ambientGain.gain.value = 0;
 
-    // Warm harmonic drone pair (55 Hz A1 + 82.4 Hz E2) with slow organic LFO filter sweep
+    // Warm harmonic drone pair audible on laptop speakers (110 Hz A2 + 164.8 Hz E3)
     this.ambientOscA = this.ctx.createOscillator();
     this.ambientOscA.type = 'sine';
-    this.ambientOscA.frequency.value = 55;
+    this.ambientOscA.frequency.value = 110;
 
     this.ambientOscB = this.ctx.createOscillator();
     this.ambientOscB.type = 'triangle';
-    this.ambientOscB.frequency.value = 82.41;
+    this.ambientOscB.frequency.value = 164.81;
 
     const oscBGain = this.ctx.createGain();
-    oscBGain.gain.value = 0.35;
+    oscBGain.gain.value = 0.42;
 
     this.ambientLfo = this.ctx.createOscillator();
     this.ambientLfo.type = 'sine';
-    this.ambientLfo.frequency.value = 0.07; // 14s gentle breathing cycle
+    this.ambientLfo.frequency.value = 0.08;
     const lfoGain = this.ctx.createGain();
-    lfoGain.gain.value = 55;
+    lfoGain.gain.value = 95;
 
     this.ambientLfo.connect(lfoGain);
     lfoGain.connect(this.ambientFilter.frequency);
@@ -203,20 +203,20 @@ class NetraAudioManager {
 
       const cutoff =
         this.profile === 'analyzing'
-          ? 340
+          ? 540
           : this.profile === 'processing'
-            ? 290
+            ? 460
             : this.profile === 'active'
-              ? 240
-              : 185;
+              ? 390
+              : 320;
 
       const ambTarget =
         this.prefs.muted || !this.prefs.ambientEnabled || this.prefs.reducedAudio || hidden
           ? 0
-          : this.prefs.ambientVolume * 0.14 * profileScale * this.voiceDuck;
+          : this.prefs.ambientVolume * 0.22 * profileScale * this.voiceDuck;
 
-      this.ambientGain.gain.setTargetAtTime(ambTarget, now, 0.45);
-      this.ambientFilter.frequency.setTargetAtTime(cutoff, now, 0.6);
+      this.ambientGain.gain.setTargetAtTime(ambTarget, now, 0.35);
+      this.ambientFilter.frequency.setTargetAtTime(cutoff, now, 0.5);
     }
   }
 
@@ -280,9 +280,9 @@ class NetraAudioManager {
     if (nowMs - prev < minGap) return;
     this.lastPlayed.set(id, nowMs);
 
-    const uiVol = this.prefs.interfaceVolume * 0.09 * this.voiceDuck;
-    const intelVol = this.prefs.intelligenceVolume * 0.11 * this.voiceDuck;
-    const notifVol = this.prefs.notificationVolume * 0.12 * this.voiceDuck;
+    const uiVol = this.prefs.interfaceVolume * 0.24 * this.voiceDuck;
+    const intelVol = this.prefs.intelligenceVolume * 0.28 * this.voiceDuck;
+    const notifVol = this.prefs.notificationVolume * 0.32 * this.voiceDuck;
 
     switch (id) {
       case 'click':
