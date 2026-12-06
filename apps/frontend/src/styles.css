@@ -189,3 +189,36 @@
 .lightbox-body img{max-width:100%;max-height:64vh;border-radius:6px;object-fit:contain}
 
 @media(max-width:850px){.auto-form-grid,.diff-grid{grid-template-columns:1fr}}
+
+
+/* Dynamic Animations, Neural Field, Equalizer, Shimmer & Graph Flow */
+.neural-field-canvas{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:0;opacity:.72}
+.iris-pupil{transition:transform .16s ease-out}
+.signal-bars i{transform-origin:bottom;animation:eq-pulse 2.6s ease-in-out var(--bar-delay,0ms) infinite}
+.signal-bars.is-live i{animation-duration:.75s;filter:brightness(1.35)}
+
+.iris-panel::after,.identity-card::after,.signal-card::after{content:"";position:absolute;inset:0;background:linear-gradient(125deg,transparent 35%,rgba(var(--accent-rgb),.06) 50%,transparent 65%);transform:translateX(-100%);animation:card-sheen 9s ease-in-out infinite;pointer-events:none}
+.identity-card::after{animation-delay:3s}
+.signal-card::after{animation-delay:6s}
+
+.agent-orb i{transition:transform .25s,box-shadow .25s}
+.agent-tile:hover .agent-orb i,.agent-selected .agent-orb i{transform:scale(1.25);box-shadow:0 0 18px var(--agent)}
+
+.pipe-node{position:relative;overflow:hidden;transition:transform .25s,border-color .25s,box-shadow .25s}
+.pipe-node.pipe-working::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent,rgba(var(--accent-rgb),.18),transparent);animation:pipe-scan 1.3s linear infinite;pointer-events:none}
+.pipe-node.pipe-ok{animation:pop-in .35s ease-out}
+
+.graph-svg line{stroke-dasharray:5 4;animation:edge-flow 12s linear infinite}
+.graph-node circle{transition:r .25s,fill .25s,filter .25s}
+.graph-node:hover circle{filter:drop-shadow(0 0 10px var(--accent))}
+
+.command-dock{transition:border-color .25s,box-shadow .25s}
+.command-dock:focus-within{border-color:rgba(var(--accent-rgb),.45);box-shadow:0 14px 55px rgba(var(--accent-rgb),.12)}
+
+@keyframes eq-pulse{0%,100%{transform:scaleY(.62)}50%{transform:scaleY(1.18)}}
+@keyframes card-sheen{0%,70%{transform:translateX(-100%)}100%{transform:translateX(120%)}}
+@keyframes pipe-scan{0%{transform:translateX(-100%)}100%{transform:translateX(100%)}}
+@keyframes edge-flow{to{stroke-dashoffset:-72}}
+@keyframes pop-in{0%{transform:scale(.96);opacity:.7}100%{transform:scale(1);opacity:1}}
+
+@media(prefers-reduced-motion:reduce){.neural-field-canvas,.signal-bars i,.iris-panel::after,.identity-card::after,.signal-card::after,.pipe-node.pipe-working::after,.graph-svg line{animation:none!important}}

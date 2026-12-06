@@ -38,6 +38,7 @@ import { AgentSubdomains } from './components/AgentSubdomains';
 import { AutomationsPanel } from './components/AutomationsPanel';
 import { CommandPalette } from './components/CommandPalette';
 import { MemoryPanel } from './components/MemoryPanel';
+import { NeuralField } from './components/NeuralField';
 import { SettingsModal } from './components/SettingsModal';
 import { SystemsPanel } from './components/SystemsPanel';
 import { WorkspacePanel } from './components/WorkspacePanel';
@@ -84,6 +85,7 @@ export default function App() {
   const [auditEntries, setAuditEntries] = useState<AuditEntry[]>([]);
   const [dockPrediction, setDockPrediction] = useState<RouterPrediction | null>(null);
   const [listening, setListening] = useState(false);
+  const [irisGaze, setIrisGaze] = useState({ x: 0, y: 0 });
 
   const streamCleanupRef = useRef<(() => void) | null>(null);
 
@@ -317,6 +319,11 @@ export default function App() {
       className="app-shell"
       style={{ '--accent': accent, '--accent-rgb': selected?.glow ?? '101,217,208' } as React.CSSProperties}
     >
+      <NeuralField
+        accentRgb={selected?.glow ?? '101,217,208'}
+        impulseKey={impulse.key}
+        running={running}
+      />
       <div className="ambient ambient-one" />
       <div className="ambient ambient-two" />
       <div className="grain" />
@@ -470,6 +477,13 @@ export default function App() {
               <div
                 className={`iris-stage ${running ? 'is-running' : ''} impulse-${impulse.kind}`}
                 style={{ '--impulse-color': impulse.color, '--impulse-rgb': impulse.glow } as React.CSSProperties}
+                onMouseMove={(e) => {
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  const nx = ((e.clientX - rect.left) / rect.width - 0.5) * 16;
+                  const ny = ((e.clientY - rect.top) / rect.height - 0.5) * 16;
+                  setIrisGaze({ x: nx, y: ny });
+                }}
+                onMouseLeave={() => setIrisGaze({ x: 0, y: 0 })}
               >
                 <div className="orbit orbit-a" />
                 <div className="orbit orbit-b" />
@@ -491,7 +505,10 @@ export default function App() {
                   <div className="iris-radial" />
                   <div className="iris-ring ring-outer" />
                   <div className="iris-ring ring-inner" />
-                  <div className="iris-pupil">
+                  <div
+                    className="iris-pupil"
+                    style={{ transform: `translate(${irisGaze.x.toFixed(1)}px, ${irisGaze.y.toFixed(1)}px)` }}
+                  >
                     <div className="pupil-glint" />
                   </div>
                   <div className="iris-scan" />
@@ -554,11 +571,17 @@ export default function App() {
                   08<span> / {String(8 + plugins.length).padStart(2, '0')}</span>
                 </div>
                 <div className="signal-caption">CORE + ECOSYSTEM AGENTS</div>
-                <div className="signal-bars">
+                <div className={`signal-bars ${running ? 'is-live' : ''}`}>
                   {Array.from({ length: 28 }, (_, i) => (
                     <i
                       key={i}
-                      style={{ height: `${12 + ((i * 17 + 9) % 37)}px`, opacity: 0.35 + (i % 5) * 0.12 }}
+                      style={
+                        {
+                          height: `${12 + ((i * 17 + 9) % 37)}px`,
+                          opacity: 0.35 + (i % 5) * 0.12,
+                          '--bar-delay': `${i * 55}ms`,
+                        } as React.CSSProperties
+                      }
                     />
                   ))}
                 </div>
@@ -588,8 +611,13 @@ export default function App() {
             </div>
             <div className="agent-grid">
               {agents.map((agent, index) => (
-                <button
+                <motion.button
                   key={agent.id}
+                  initial={{ opacity: 0, y: 12 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.28, delay: index * 0.04 }}
+                  whileHover={{ y: -3, scale: 1.015 }}
+                  whileTap={{ scale: 0.98 }}
                   className={`agent-tile ${activeAgent === agent.id ? 'agent-selected' : ''}`}
                   style={{ '--agent': agent.color, '--agent-rgb': agent.glow } as React.CSSProperties}
                   onClick={() => {
@@ -608,78 +636,88 @@ export default function App() {
                     <small>{agent.role}</small>
                   </span>
                   <ArrowUpRight className="agent-arrow" size={15} />
-                </button>
+                </motion.button>
               ))}
             </div>
           </section>
         )}
 
-        {view === 'agents' && (
-          <AgentSubdomains
-            activeAgent={activeAgent}
-            plugins={plugins}
-            selectedPlugin={selectedPlugin}
-            onSelectPlugin={(name) => {
-              setSelectedPlugin(name);
-              triggerImpulse(activeAgent, 'agent');
-            }}
-            onPickPrompt={(chip, targetAgent) => {
-              setSelectedPlugin(targetAgent);
-              setPrompt(chip);
-              setMode('task');
-              setView('workspace');
-              triggerImpulse(activeAgent, 'transmit');
-            }}
-          />
-        )}
+        <AnimatePresence mode="wait">
+          <motion.div
+            key={view}
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -8 }}
+            transition={{ duration: 0.22, ease: 'easeOut' }}
+          >
+            {view === 'agents' && (
+              <AgentSubdomains
+                activeAgent={activeAgent}
+                plugins={plugins}
+                selectedPlugin={selectedPlugin}
+                onSelectPlugin={(name) => {
+                  setSelectedPlugin(name);
+                  triggerImpulse(activeAgent, 'agent');
+                }}
+                onPickPrompt={(chip, targetAgent) => {
+                  setSelectedPlugin(targetAgent);
+                  setPrompt(chip);
+                  setMode('task');
+                  setView('workspace');
+                  triggerImpulse(activeAgent, 'transmit');
+                }}
+              />
+            )}
 
-        {view === 'workspace' && (
-          <WorkspacePanel
-            prompt={prompt}
-            setPrompt={(v) => {
-              setPrompt(v);
-              triggerImpulse(activeAgent, 'input');
-            }}
-            mode={mode}
-            setMode={setMode}
-            activeAgent={activeAgent}
-            selectedPlugin={selectedPlugin}
-            running={running}
-            notice={notice}
-            history={history}
-            templates={templates}
-            pipeline={pipeline}
-            resultText={resultText}
-            files={files}
-            onSubmit={() => executeDirective()}
-            onRefreshTemplates={refreshAll}
-            onRefreshFiles={refreshAll}
-            onNotify={setNotice}
-          />
-        )}
+            {view === 'workspace' && (
+              <WorkspacePanel
+                prompt={prompt}
+                setPrompt={(v) => {
+                  setPrompt(v);
+                  triggerImpulse(activeAgent, 'input');
+                }}
+                mode={mode}
+                setMode={setMode}
+                activeAgent={activeAgent}
+                selectedPlugin={selectedPlugin}
+                running={running}
+                notice={notice}
+                history={history}
+                templates={templates}
+                pipeline={pipeline}
+                resultText={resultText}
+                files={files}
+                onSubmit={() => executeDirective()}
+                onRefreshTemplates={refreshAll}
+                onRefreshFiles={refreshAll}
+                onNotify={setNotice}
+              />
+            )}
 
-        {view === 'memory' && (
-          <MemoryPanel memoryStats={memoryStats} graph={graph} onRefresh={refreshAll} />
-        )}
+            {view === 'memory' && (
+              <MemoryPanel memoryStats={memoryStats} graph={graph} onRefresh={refreshAll} />
+            )}
 
-        {view === 'automations' && (
-          <AutomationsPanel
-            schedules={schedules}
-            templates={templates}
-            onRefresh={refreshAll}
-            onNotify={setNotice}
-          />
-        )}
+            {view === 'automations' && (
+              <AutomationsPanel
+                schedules={schedules}
+                templates={templates}
+                onRefresh={refreshAll}
+                onNotify={setNotice}
+              />
+            )}
 
-        {view === 'systems' && (
-          <SystemsPanel
-            metrics={metrics}
-            approvals={approvals}
-            auditEntries={auditEntries}
-            onRefresh={refreshAll}
-            onNotify={setNotice}
-          />
-        )}
+            {view === 'systems' && (
+              <SystemsPanel
+                metrics={metrics}
+                approvals={approvals}
+                auditEntries={auditEntries}
+                onRefresh={refreshAll}
+                onNotify={setNotice}
+              />
+            )}
+          </motion.div>
+        </AnimatePresence>
 
         <section className="command-dock">
           <div className="dock-leading">
