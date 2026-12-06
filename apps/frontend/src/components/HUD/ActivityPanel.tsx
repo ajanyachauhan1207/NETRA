@@ -23,6 +23,7 @@ import {
   Terminal,
   Trash2,
 } from 'lucide-react';
+import { audioManager } from '../../audio/AudioManager';
 import type { NetraAnimState } from '../../engine/ColorController';
 import type { NetraEvent } from '../../engine/EventBridge';
 import type { PipelineNode, SearchSource } from '../../lib/netra';
@@ -361,7 +362,10 @@ export function ActivityPanel({
           role="tab"
           aria-selected={tab === 'output'}
           className={`hud-tab ${tab === 'output' ? 'is-active' : ''}`}
-          onClick={() => setTab('output')}
+          onClick={() => {
+            setTab('output');
+            audioManager.play('tab', 0.35);
+          }}
         >
           <Terminal size={11} />
           <span>OUTPUT</span>
@@ -371,7 +375,10 @@ export function ActivityPanel({
           role="tab"
           aria-selected={tab === 'history'}
           className={`hud-tab ${tab === 'history' ? 'is-active' : ''}`}
-          onClick={() => setTab('history')}
+          onClick={() => {
+            setTab('history');
+            audioManager.play('tab', 0.35);
+          }}
         >
           <Clock size={11} />
           <span>HISTORY</span>
@@ -381,7 +388,10 @@ export function ActivityPanel({
           role="tab"
           aria-selected={tab === 'sources'}
           className={`hud-tab ${tab === 'sources' ? 'is-active' : ''}`}
-          onClick={() => setTab('sources')}
+          onClick={() => {
+            setTab('sources');
+            audioManager.play('tab', 0.35);
+          }}
         >
           <Globe size={11} />
           <span>SOURCES</span>
@@ -391,7 +401,10 @@ export function ActivityPanel({
           role="tab"
           aria-selected={tab === 'activity'}
           className={`hud-tab ${tab === 'activity' ? 'is-active' : ''}`}
-          onClick={() => setTab('activity')}
+          onClick={() => {
+            setTab('activity');
+            audioManager.play('tab', 0.35);
+          }}
         >
           <Activity size={11} />
           <span>LIVE</span>

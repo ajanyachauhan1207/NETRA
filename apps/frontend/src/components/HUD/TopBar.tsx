@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Bell, BookOpen, Eye, Power, Settings2, Wifi, WifiOff } from 'lucide-react';
+import { Bell, BookOpen, Eye, Power, Settings2, Volume2, VolumeX, Wifi, WifiOff } from 'lucide-react';
+import { audioManager } from '../../audio/AudioManager';
 import type { NetraAnimState } from '../../engine/ColorController';
 
 type Props = {
@@ -22,12 +23,17 @@ export function TopBar({
   onShutdown,
 }: Props) {
   const [clock, setClock] = useState(() => new Date().toLocaleTimeString([], { hour12: false }));
+  const [muted, setMuted] = useState(() => audioManager.getPrefs().muted);
 
   useEffect(() => {
     const id = window.setInterval(() => {
       setClock(new Date().toLocaleTimeString([], { hour12: false }));
     }, 1000);
-    return () => window.clearInterval(id);
+    const unsub = audioManager.subscribe(() => setMuted(audioManager.getPrefs().muted));
+    return () => {
+      window.clearInterval(id);
+      unsub();
+    };
   }, []);
 
   const healthLabel =
@@ -67,6 +73,15 @@ export function TopBar({
           <span>HEALTH: {healthLabel}</span>
         </div>
         <div className="hud-chip hud-clock">{clock}</div>
+        <button
+          className={`hud-audio-btn ${muted ? '' : 'is-on'}`}
+          onClick={() => audioManager.toggleMute()}
+          title={muted ? 'Enable NETRA Spatial Audio' : 'Mute NETRA Audio'}
+          aria-label={muted ? 'Enable Audio' : 'Mute Audio'}
+        >
+          {muted ? <VolumeX size={14} /> : <Volume2 size={14} />}
+          <span>{muted ? 'MUTED' : 'AUDIO'}</span>
+        </button>
         <button className="hud-guide-btn" onClick={onOpenGuide} title="Open NETRA User Guide">
           <BookOpen size={13} />
           <span>USER GUIDE</span>

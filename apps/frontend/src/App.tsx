@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import gsap from 'gsap';
 import { Eye, X } from 'lucide-react';
+import { audioManager } from './audio/AudioManager';
 import { sharedAnimationEngine } from './engine/AnimationEngine';
 import { type NetraAnimState } from './engine/ColorController';
 import { mapEventToState, netraEventBridge, type NetraEvent } from './engine/EventBridge';
@@ -104,8 +105,22 @@ export default function App() {
         sharedAnimationEngine.setState(mapped, ev.irisColor);
         if (mapped === 'success') {
           particleFieldController.emitPulseWorld(0, 0, 'sync', 1.25);
+          audioManager.play('complete', 0);
+          audioManager.setAmbientProfile('active');
         } else if (mapped === 'error') {
           particleFieldController.emitPulseWorld(0, 0, 'error', 1.0);
+          audioManager.play('error', 0);
+          audioManager.setAmbientProfile('active');
+        } else if (mapped === 'processing' || mapped === 'executing') {
+          audioManager.play('processing', 0);
+          audioManager.setAmbientProfile('processing');
+        } else if (mapped === 'analyzing') {
+          audioManager.play('analyzing', 0);
+          audioManager.setAmbientProfile('analyzing');
+        } else if (mapped === 'offline') {
+          audioManager.setAmbientProfile('offline');
+        } else {
+          audioManager.setAmbientProfile('idle');
         }
       } else if (ev.type === 'IMPULSE_SURGE') {
         sharedAnimationEngine.triggerWave(ev.intensity ?? 1.0, 1);
@@ -139,8 +154,9 @@ export default function App() {
     return () => ctx.revert();
   }, []);
 
-  // Reflect voice listening state in the 3D Eye
+  // Reflect voice listening state in the 3D Eye and duck ambient audio
   useEffect(() => {
+    audioManager.setVoiceDucked(listening);
     if (listening) {
       netraEventBridge.emit({
         type: 'AI_LISTENING',
@@ -251,6 +267,8 @@ export default function App() {
     sharedAnimationEngine.triggerWave(1.2, -1);
     particleFieldController.emitPulseWorld(-2.4, 0.0, 'attract', 1.1);
     particleFieldController.emitPulseWorld(-2.2, 0.0, 'stream', 1.0);
+    audioManager.play('nav', -0.35);
+    audioManager.play('model', 0);
     if (mod.id === 'memory' || mod.id === 'automation' || mod.id === 'system') {
       setInspectorOpen(true);
     }
@@ -323,6 +341,7 @@ export default function App() {
         for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
         const res = await netraApi.uploadWorkspaceFile(file.name, window.btoa(binary));
         setAttachedFiles((prev) => (prev.includes(res.path) ? prev : [...prev, res.path]));
+        audioManager.play('attach', 0);
         setNotice(`Attached ${res.path} (${file.size} bytes)`);
       } catch (err) {
         setNotice(err instanceof Error ? err.message : `Upload failed for ${file.name}`);
@@ -352,6 +371,7 @@ export default function App() {
     setLastPrompt(rawValue);
     setLastMeta(`${runMode.toUpperCase()} · ${runTier.toUpperCase()} · ${activeModule.label}`);
     setNotice('');
+    audioManager.play('submit', 0);
 
     if (runMode === 'search') {
       sharedAnimationEngine.triggerWave(1.3, -1); // Inward impulse from command bar -> pupil
@@ -578,7 +598,10 @@ export default function App() {
 
           <ActivityPanel
             viewMode={outputViewMode}
-            onChangeViewMode={setOutputViewMode}
+            onChangeViewMode={(m) => {
+              setOutputViewMode(m);
+              audioManager.play('workspace', 0.3);
+            }}
             activeModule={activeModule}
             animState={animState}
             currentOp={currentOp}

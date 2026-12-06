@@ -571,3 +571,22 @@
 @media(max-width:1100px){.hud-right-panel{width:380px}}
 @media(max-width:860px){.full-ws-body{grid-template-columns:1fr}.full-ws-context{display:none}}
 @media print{.eye-canvas-container,.hud-topbar,.hud-left-nav,.hud-bottom-stack,.full-ws-toolbar,.full-ws-refine-strip,.full-ws-context{display:none!important}.output-full-backdrop,.output-full-workspace{position:static;background:#fff;color:#000;border:0;box-shadow:none;height:auto}.fmt-root,.fmt-prose h2,.fmt-prose h3,.fmt-prose h4{color:#000!important}}
+
+
+/* Spatial Audio Quick Mute & Settings Modal */
+.hud-audio-btn{display:inline-flex;align-items:center;gap:5px;padding:6px 10px;border-radius:8px;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.04);color:#8fa6b8;font:9px 'JetBrains Mono',monospace;cursor:pointer;transition:.2s}
+.hud-audio-btn.is-on{border-color:rgba(45,212,191,.5);background:rgba(45,212,191,.12);color:#5eead4;box-shadow:0 0 14px rgba(45,212,191,.2)}
+.hud-audio-btn:hover{border-color:#00d9ff;color:#e6f4fa}
+
+.settings-modal-lg{width:min(600px,95vw);max-height:86vh;overflow:auto}
+.audio-settings-box{margin-top:20px;padding-top:16px;border-top:1px solid rgba(255,255,255,.1);display:flex;flex-direction:column;gap:12px}
+.audio-settings-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.audio-toggles-row{display:flex;flex-wrap:wrap;gap:14px}
+.audio-check{display:inline-flex;align-items:center;gap:7px;font-size:11.5px;color:#cfe2ee;cursor:pointer}
+.audio-check input{accent-color:#00d9ff;cursor:pointer}
+.audio-sliders-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px 16px}
+.audio-slider-item{display:flex;flex-direction:column;gap:5px}
+.audio-slider-label{display:flex;justify-content:space-between;font:9.5px 'JetBrains Mono',monospace;color:#8fa7b8}
+.audio-slider-label b{color:#7fe6ff}
+.audio-slider-item input[type="range"]{width:100%;accent-color:#00d9ff;cursor:pointer}
+@media(max-width:600px){.audio-sliders-grid{grid-template-columns:1fr}}
