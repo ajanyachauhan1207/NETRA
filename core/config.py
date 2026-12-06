@@ -7,6 +7,7 @@ from dataclasses import dataclass
 @dataclass(frozen=True)
 class Settings:
     api_key: str = os.getenv("NETRA_API_KEY", "").strip()
+    rbac_keys: str = os.getenv("NETRA_RBAC_KEYS", "").strip()
     cors_origins: tuple[str, ...] = tuple(
         o.strip()
         for o in os.getenv("NETRA_CORS_ORIGINS", "http://127.0.0.1:8000,http://localhost:8000").split(",")
@@ -28,6 +29,7 @@ def get_settings() -> Settings:
     """Read current environment settings."""
     return Settings(
         api_key=os.getenv("NETRA_API_KEY", "").strip(),
+        rbac_keys=os.getenv("NETRA_RBAC_KEYS", "").strip(),
         cors_origins=tuple(
             o.strip()
             for o in os.getenv("NETRA_CORS_ORIGINS", "http://127.0.0.1:8000,http://localhost:8000").split(",")

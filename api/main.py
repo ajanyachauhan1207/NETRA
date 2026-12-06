@@ -19,6 +19,7 @@ from core.config import get_settings
 from core.jobs import cancel_job, get_job, list_jobs, submit_job
 from core.knowledge_graph import summary as graph_summary
 from core.memory import search as memory_search, stats_dict as memory_stats
+from core.migrations import migration_status, run_migrations
 from core.neural_router import brain_status, predict_all, predict_risk, train_from_logs
 from core.models import (
     ApprovalDecision,
@@ -33,6 +34,7 @@ from core.models import (
 from core.orchestrator import run_task
 from core.planner import AGENTS, run_plan
 from core.policies import decide_approval, list_approvals
+from core.rbac import record_audit, require_role
 from core.tools import WORKSPACE, _safe, project_workspace
 from core.trace import prune_logs
 
@@ -84,19 +86,9 @@ async def trace_and_timing(request: Request, call_next):
     return response
 
 
-def require_api_key(
-    x_api_key: str | None = Header(default=None),
-    authorization: str | None = Header(default=None),
-) -> None:
-    """Enforce NETRA_API_KEY when configured; no-op in open local dev mode."""
-    expected = get_settings().api_key
-    if not expected:
-        return
-    token = x_api_key
-    if not token and authorization and authorization.lower().startswith("bearer "):
-        token = authorization[7:].strip()
-    if not token or not secrets.compare_digest(token, expected):
-        raise HTTPException(status_code=401, detail="Invalid or missing API key")
+_require_viewer = require_role("viewer")
+_require_runner = require_role("runner")
+_require_admin = require_role("admin")
 
 
 _DASHBOARD = Path(__file__).resolve().parent.parent / "apps" / "web" / "index.html"
@@ -129,7 +121,7 @@ def router_status() -> dict:
     return brain_status()
 
 
-@app.post("/router/train", dependencies=[Depends(require_api_key)])
+@app.post("/router/train", dependencies=[Depends(_require_admin)])
 def router_train() -> dict:
     """Train or retrain the local MLP neural router (seeds + clean run logs)."""
     return train_from_logs()
@@ -190,7 +182,7 @@ def metrics() -> dict:
     }
 
 
-@app.post("/task", response_model=TaskResponse, dependencies=[Depends(require_api_key)])
+@app.post("/task", response_model=TaskResponse, dependencies=[Depends(_require_runner)])
 def create_task(body: TaskRequest) -> TaskResponse:
     """Route the task (or run a chosen specialist directly) and return the result."""
     req_approval = body.require_approval
@@ -267,7 +259,7 @@ class UploadRequest(BaseModel):
     project_id: str | None = None
 
 
-@app.post("/workspace/upload", dependencies=[Depends(require_api_key)])
+@app.post("/workspace/upload", dependencies=[Depends(_require_runner)])
 def workspace_upload(body: UploadRequest) -> dict:
     """Upload a base64-encoded file safely into workspace/ (max 10 MB)."""
     import base64
@@ -291,19 +283,24 @@ def workspace_upload(body: UploadRequest) -> dict:
     return {"path": str(target.relative_to(WORKSPACE)).replace("\\", "/"), "bytes": len(raw)}
 
 
-@app.get("/approvals", response_model=list[ApprovalRequest], dependencies=[Depends(require_api_key)])
+@app.get("/approvals", response_model=list[ApprovalRequest], dependencies=[Depends(_require_viewer)])
 def get_approvals(status: str | None = None) -> list[ApprovalRequest]:
     """List approval checkpoints, optionally filtered by status."""
     return [ApprovalRequest(**asdict(r)) for r in list_approvals(status)]
 
 
-@app.post("/approvals/{approval_id}", response_model=ApprovalRequest, dependencies=[Depends(require_api_key)])
-def resolve_approval(approval_id: str, body: ApprovalDecision) -> ApprovalRequest:
-    """Approve or deny a pending approval checkpoint."""
+@app.post("/approvals/{approval_id}", response_model=ApprovalRequest)
+def resolve_approval(
+    approval_id: str,
+    body: ApprovalDecision,
+    actor: tuple[str, str] = Depends(_require_admin),
+) -> ApprovalRequest:
+    """Approve or deny a pending approval checkpoint (admin only)."""
     try:
         rec = decide_approval(approval_id, body.approved, body.note)
     except KeyError as e:
         raise HTTPException(status_code=404, detail=str(e))
+    record_audit(actor[0], actor[1], "approval_decision", f"{approval_id}:{rec.status}")
     return ApprovalRequest(**asdict(rec))
 
 
@@ -311,7 +308,7 @@ class PlanRequest(BaseModel):
     task: str
 
 
-@app.post("/plan", response_model=PlanResponse, dependencies=[Depends(require_api_key)])
+@app.post("/plan", response_model=PlanResponse, dependencies=[Depends(_require_runner)])
 def create_plan(req: PlanRequest) -> dict:
     """Plan a multi-step goal, run agents in order, return merged answer."""
     return run_plan(req.task)
@@ -330,20 +327,20 @@ def _to_job_status(rec) -> JobStatus:
     )
 
 
-@app.post("/jobs", response_model=JobStatus, dependencies=[Depends(require_api_key)])
+@app.post("/jobs", response_model=JobStatus, dependencies=[Depends(_require_runner)])
 def create_job(req: JobRequest) -> JobStatus:
     """Submit a task or plan as an asynchronous background job."""
     rec = submit_job(req.task, mode=req.mode, require_approval=req.require_approval)
     return _to_job_status(rec)
 
 
-@app.get("/jobs", response_model=list[JobStatus], dependencies=[Depends(require_api_key)])
+@app.get("/jobs", response_model=list[JobStatus], dependencies=[Depends(_require_viewer)])
 def get_jobs() -> list[JobStatus]:
     """List recent background jobs."""
     return [_to_job_status(r) for r in reversed(list_jobs())]
 
 
-@app.get("/jobs/{job_id}", response_model=JobStatus, dependencies=[Depends(require_api_key)])
+@app.get("/jobs/{job_id}", response_model=JobStatus, dependencies=[Depends(_require_viewer)])
 def get_job_status(job_id: str) -> JobStatus:
     """Get the status and result of a background job."""
     rec = get_job(job_id)
@@ -352,7 +349,7 @@ def get_job_status(job_id: str) -> JobStatus:
     return _to_job_status(rec)
 
 
-@app.post("/jobs/{job_id}/cancel", response_model=JobStatus, dependencies=[Depends(require_api_key)])
+@app.post("/jobs/{job_id}/cancel", response_model=JobStatus, dependencies=[Depends(_require_runner)])
 def cancel_job_route(job_id: str) -> JobStatus:
     """Cancel a queued or running background job."""
     try:
@@ -362,7 +359,7 @@ def cancel_job_route(job_id: str) -> JobStatus:
     return _to_job_status(rec)
 
 
-@app.get("/jobs/{job_id}/stream", dependencies=[Depends(require_api_key)])
+@app.get("/jobs/{job_id}/stream", dependencies=[Depends(_require_viewer)])
 async def stream_job(job_id: str):
     """Stream Server-Sent Events (SSE) for a background job until completion."""
     if get_job(job_id) is None:
@@ -387,7 +384,21 @@ async def stream_job(job_id: str):
     return StreamingResponse(_events(), media_type="text/event-stream")
 
 
-@app.post("/admin/cleanup", dependencies=[Depends(require_api_key)])
+@app.post("/admin/cleanup", dependencies=[Depends(_require_admin)])
 def admin_cleanup(max_age_days: int = 30) -> dict:
     """Prune old run log entries according to retention policy."""
     return {"logs": prune_logs(max_age_days=max(1, int(max_age_days)))}
+
+
+@app.get("/admin/migrations", dependencies=[Depends(_require_admin)])
+def admin_migrations() -> dict:
+    """Return applied and pending database schema migrations."""
+    return migration_status()
+
+
+@app.post("/admin/migrate")
+def admin_migrate(actor: tuple[str, str] = Depends(_require_admin)) -> dict:
+    """Apply pending database schema migrations (admin only)."""
+    applied = run_migrations()
+    record_audit(actor[0], actor[1], "run_migrations", str(applied))
+    return {"applied": applied, **migration_status()}
