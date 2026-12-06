@@ -17,6 +17,7 @@ SUITES = [
     "evals.test_multinode",
     "evals.test_rbac_migrations",
     "evals.test_plugins",
+    "evals.test_ecosystem",
 ]
 
 

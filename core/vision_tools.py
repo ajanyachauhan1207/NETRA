@@ -17,6 +17,12 @@ _VISUAL_MIME: dict[str, str] = {
     ".gif": "image/gif",
     ".pdf": "application/pdf",
 }
+_AUDIO_MIME: dict[str, str] = {
+    ".mp3": "audio/mpeg",
+    ".wav": "audio/wav",
+    ".m4a": "audio/mp4",
+    ".ogg": "audio/ogg",
+}
 _MAX_BYTES = 20 * 1024 * 1024
 
 
@@ -99,3 +105,25 @@ def extract_structured_table(path: str) -> str:
             "JSON only if structured data is present; otherwise explain what is visible."
         ),
     )
+
+
+def analyze_audio(
+    path: str,
+    instruction: str = "Transcribe the audio accurately and provide a concise summary with action items.",
+) -> str:
+    """Transcribe or summarize an audio file (.mp3, .wav, .m4a, .ogg) in workspace/."""
+    target = _safe(path)
+    if not target.is_file():
+        return f"Error: file not found: {path}"
+    suffix = target.suffix.lower()
+    mime = _AUDIO_MIME.get(suffix)
+    if not mime:
+        return f"Error: unsupported audio format '{suffix}'"
+    data = target.read_bytes()
+    if len(data) > _MAX_BYTES:
+        return f"Error: file exceeds {_MAX_BYTES // (1024 * 1024)} MB limit"
+    try:
+        resp = generate([types.Part.from_bytes(data=data, mime_type=mime), instruction])
+        return (resp.text or "").strip() or "No audio content extracted."
+    except Exception as e:
+        return f"Error: audio analysis failed: {e}"

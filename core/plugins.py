@@ -77,6 +77,7 @@ def load_plugins(plugins_dir: Path | None = None) -> dict[str, dict]:
             _REGISTRY[name] = {
                 "name": name,
                 "label": str(meta.get("label") or name.title()),
+                "parent": str(meta.get("parent") or "").strip().lower() or None,
                 "description": str(meta.get("description") or "Custom plugin agent"),
                 "about": str(meta.get("about") or meta.get("description") or ""),
                 "keywords": [str(k).lower() for k in (meta.get("keywords") or [])],

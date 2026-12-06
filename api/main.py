@@ -36,6 +36,7 @@ from core.planner import AGENTS, run_plan
 from core.plugins import get_plugin_module, list_plugins, load_plugins
 from core.policies import decide_approval, list_approvals
 from core.rbac import record_audit, require_role
+from core.scheduler import create_schedule, delete_schedule, list_schedules, trigger_schedule
 from core.tools import WORKSPACE, _safe, project_workspace
 from core.trace import prune_logs
 
@@ -404,6 +405,42 @@ def plugins_reload() -> dict:
     load_plugins()
     items = list_plugins()
     return {"plugins": items, "count": len(items)}
+
+
+class ScheduleRequest(BaseModel):
+    name: str
+    task: str
+    mode: str = "plan"
+    cron: str = "daily"
+
+
+@app.get("/schedules", dependencies=[Depends(_require_viewer)])
+def schedules_list() -> dict:
+    """List saved automation schedules."""
+    return {"schedules": list_schedules()}
+
+
+@app.post("/schedules", dependencies=[Depends(_require_runner)])
+def schedules_create(body: ScheduleRequest) -> dict:
+    """Create a saved automation schedule."""
+    return create_schedule(body.name, body.task, mode=body.mode, cron=body.cron)
+
+
+@app.post("/schedules/{schedule_id}/run", dependencies=[Depends(_require_runner)])
+def schedules_run(schedule_id: str) -> dict:
+    """Trigger a saved schedule immediately as a background job."""
+    try:
+        return trigger_schedule(schedule_id)
+    except KeyError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+@app.delete("/schedules/{schedule_id}", dependencies=[Depends(_require_admin)])
+def schedules_delete(schedule_id: str) -> dict:
+    """Delete a saved schedule."""
+    if not delete_schedule(schedule_id):
+        raise HTTPException(status_code=404, detail=f"Unknown schedule_id: {schedule_id}")
+    return {"deleted": schedule_id}
 
 
 @app.get("/admin/migrations", dependencies=[Depends(_require_admin)])

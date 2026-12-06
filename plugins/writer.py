@@ -4,7 +4,8 @@ from core.tools import list_files, read_file, write_file
 
 PLUGIN_META = {
     "name": "writer",
-    "label": "Writer (Plugin)",
+    "label": "Writer & Docs",
+    "parent": "code",
     "description": "Turn workspace notes, logs, and outputs into polished reports",
     "about": (
         "Reads files and outputs from your workspace and turns them into "

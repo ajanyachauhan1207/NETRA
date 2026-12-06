@@ -145,6 +145,7 @@
             <h2 id="secTitle" style="margin:0;">Auto (NETRA Core)</h2>
             <span id="secDesc" class="muted">Routes automatically via Neural Brain + LLM</span>
           </div>
+          <div id="subSectionBar" class="chips" style="margin-bottom:8px;"></div>
           <details class="about-box">
             <summary>About this model</summary>
             <p id="secAbout"></p>
@@ -160,6 +161,17 @@
               <button id="runBtn" class="primary" onclick="submitWork()">Run</button>
             </div>
           </div>
+        </div>
+
+        <div id="schedulePanel" class="card" style="display:none;">
+          <div class="row" style="margin-top:0; margin-bottom:8px;">
+            <h2 style="margin:0;">Automation &amp; Scheduler</h2>
+            <div style="display:flex; gap:6px;">
+              <button class="sm" onclick="saveAsSchedule()">Save Current Prompt</button>
+              <button class="sm" onclick="loadSchedules()">Refresh</button>
+            </div>
+          </div>
+          <div id="schedulesList" class="muted">No saved schedules yet.</div>
         </div>
 
         <div id="outputCard" class="card" style="display:none;">
@@ -252,54 +264,107 @@
   <script>
     const SECTIONS = [
       { id: "auto", label: "Auto (Core)", mode: "task", agent: null, desc: "Routes automatically via Neural Brain + LLM",
-        about: "NETRA Core reads your request and uses the trained 3-head Neural Brain (with LLM backup) to pick the right specialist agent and decide if human approval is needed before changing any files.",
+        about: "NETRA Core reads your request and uses the trained 4-head Neural Brain (with LLM backup) to pick the right specialist agent, predict compute tier, and decide if human approval is needed.",
         chips: [
           "What is retrieval augmented generation and why does it matter?",
           "Write a python function to check palindromes in palindrome.py with unit tests and run them."
         ]},
-      { id: "plan", label: "Multi-Step Plan", mode: "plan", agent: null, desc: "Decomposes goal into 1–4 ordered specialist steps",
-        about: "Breaks a big goal into 1 to 4 steps, runs the right specialists in order (passing earlier results forward), checks that numbers and URLs are real, and merges everything into one final answer.",
+      { id: "plan", label: "Multi-Step Plan", mode: "plan", agent: null, desc: "Decomposes goal into 1–6 ordered/parallel steps",
+        about: "Breaks a big goal into 1 to 6 steps, runs independent steps in parallel, passes earlier artifacts forward, checks groundedness with EvalAgent, and merges everything into one final answer.",
         chips: [
           "Inspect data.csv for missing values and outliers, train and compare classification models on target, audit the project for security issues, and prepare a Dockerfile and CI workflow."
         ]},
       { id: "research", label: "Research", mode: "task", agent: "research", desc: "Web search, page reading, memory recall & citations",
-        about: "Searches saved memory first, then runs live web searches and reads the best pages to give you a clear, source-backed answer with real URLs instead of guesses.",
-        chips: [
-          "Compare LangGraph and AutoGen for multi-agent orchestration with sources."
+        about: "Searches saved memory first, then runs live web or arXiv searches and reads pages to give you a clear, source-backed answer with real URLs.",
+        chips: ["Compare LangGraph and AutoGen for multi-agent orchestration with sources."],
+        subSections: [
+          { id: "research_web", label: "Web & Memory", desc: "Live web search, page reading & memory recall",
+            about: "Searches long-term memory and public web pages, cross-checks claims across sources, and cites real URLs.",
+            chips: ["Compare LangGraph and AutoGen for multi-agent orchestration with sources."] },
+          { id: "research_arxiv", label: "Academic & ArXiv", desc: "Search arXiv papers & synthesize findings",
+            about: "Uses search_arxiv to find academic papers, extract methods and limitations, and summarize key findings.",
+            chips: ["Search arXiv for recent papers on multi-agent LLM planning and summarize top 3."] },
+          { id: "research_tutor", label: "Tutor & Study Coach", desc: "Step-by-step explanations, flashcards & quizzes",
+            about: "Explains complex topics in plain language from sources and creates study notes, flashcards, or practice questions.",
+            chips: ["Explain retrieval augmented generation step-by-step and create 5 study flashcards."] }
         ]},
       { id: "code", label: "Code", mode: "task", agent: "code", desc: "Write, run, debug & test Python in workspace/",
-        about: "Writes Python code and unit tests safely inside your workspace folder, runs them, reads any errors, and fixes bugs until all tests pass. Created files appear in Generated Files on the right.",
-        chips: [
-          "Write a binary search module in binary_search.py with unit tests and run them."
+        about: "Writes Python code and unit tests safely inside your workspace folder, runs them, reads any errors, and fixes bugs until all tests pass.",
+        chips: ["Write a binary search module in binary_search.py with unit tests and run them."],
+        subSections: [
+          { id: "code_build", label: "Write & Debug", desc: "Author, test & debug Python in workspace/",
+            about: "Creates Python modules and unit tests, runs them with run_python, and iterates until all tests pass.",
+            chips: ["Write a binary search module in binary_search.py with unit tests and run them."] },
+          { id: "code_refactor", label: "Search & Refactor", desc: "Targeted grep & surgical edits across workspace/",
+            about: "Uses search_workspace and edit_workspace_file to locate symbols and make clean, targeted refactors without rewriting whole files.",
+            chips: ["Search workspace for fibonacci and add clear type hints and edge-case tests."] }
         ]},
       { id: "data", label: "Data", mode: "task", agent: "data", desc: "Inspect schema, missing values, outliers & clean CSVs",
-        about: "Checks your CSV files for column types, missing values, duplicate rows, outliers, and correlations. Can also clean the dataset and save a new cleaned CSV with a step-by-step log.",
-        chips: [
-          "Inspect data.csv for missing values, duplicates, outliers, and correlations."
+        about: "Checks your CSV files for column types, missing values, duplicate rows, outliers, and correlations, and can clean or engineer features.",
+        chips: ["Inspect data.csv for missing values, duplicates, outliers, and correlations."],
+        subSections: [
+          { id: "data_inspect", label: "Inspect & Clean", desc: "Schema, missing values, duplicates & cleaning log",
+            about: "Profiles CSV data quality, detects suspicious columns/outliers, and produces a cleaned CSV with a full transformation log.",
+            chips: ["Inspect data.csv for missing values, duplicates, outliers, and correlations."] },
+          { id: "data_charts", label: "Charts & Feature Lab", desc: "Generate PNG charts & engineered features",
+            about: "Creates derived ratio/log features and saves matplotlib PNG charts to workspace/ that you can preview directly in File Viewer.",
+            chips: ["Generate a histogram chart of mean radius from data.csv saved to radius_hist.png."] },
+          { id: "data_pivot", label: "Pivot & SQL Summary", desc: "Grouped aggregations & target breakdowns",
+            about: "Runs grouped pivot summaries (mean, sum, count, median) across categorical/target columns.",
+            chips: ["Compute a pivot summary of mean radius grouped by target in data.csv."] }
         ]},
       { id: "ml", label: "ML", mode: "task", agent: "ml", desc: "5-fold CV, model comparison & feature importance",
-        about: "Automatically detects whether your problem is classification or regression, trains and compares multiple models using 5-fold cross-validation, saves the best model, and explains which features mattered most.",
-        chips: [
-          "Profile data.csv, train and compare classifiers on target, and explain top features."
+        about: "Detects classification vs regression, compares models with 5-fold CV, tunes hyperparameters, saves the best model, and explains top features.",
+        chips: ["Profile data.csv, train and compare classifiers on target, and explain top features."],
+        subSections: [
+          { id: "ml_train", label: "AutoML & Tuning", desc: "5-fold CV comparison + RandomizedSearchCV tuning",
+            about: "Trains and compares baseline models (including XGBoost if installed) and runs hyperparameter tuning to save best_model.joblib.",
+            chips: ["Profile data.csv, train and compare classifiers on target, and tune the best model."] },
+          { id: "ml_infer", label: "Batch Predict & Explain", desc: "Permutation/SHAP importance & CSV inference",
+            about: "Explains which features drove predictions and runs batch inference on new CSVs saved to predictions.csv.",
+            chips: ["Explain the saved model on data.csv and report top 10 important features."] }
         ]},
-      { id: "vision", label: "Vision", mode: "task", agent: "vision", desc: "OCR, screenshot debugging, charts & PDF extraction",
-        about: "Reads images, screenshots, charts, and PDFs stored in your workspace. Useful for extracting text (OCR), reading table values, or pulling error messages from a screenshot.",
-        chips: [
-          "List visual files in workspace and extract text/details from them."
+      { id: "vision", label: "Vision", mode: "task", agent: "vision", desc: "OCR, screenshot debugging, charts, PDFs & audio",
+        about: "Reads images, screenshots, charts, PDFs, and audio files stored in your workspace using multimodal Gemini.",
+        chips: ["List visual files in workspace and extract text/details from them."],
+        subSections: [
+          { id: "vision_ocr", label: "Images & OCR", desc: "Analyze screenshots, diagrams, charts & PDFs",
+            about: "Extracts visible text, error messages, and chart insights from PNG/JPG/PDF files in workspace/.",
+            chips: ["List visual files in workspace and extract text/details from them."] },
+          { id: "vision_table", label: "Table Extractor", desc: "Extract tables & forms as structured JSON",
+            about: "Parses invoices, receipts, and tabular screenshots into structured JSON rows or key-value fields.",
+            chips: ["Extract any tables or key-value fields from images in workspace as JSON."] },
+          { id: "vision_audio", label: "Audio & Voice Notes", desc: "Transcribe & summarize .mp3/.wav/.m4a/.ogg",
+            about: "Transcribes uploaded audio recordings in workspace/ and summarizes key points and action items.",
+            chips: ["Transcribe and summarize the audio file in workspace."] }
         ]},
-      { id: "deploy", label: "Deploy", mode: "task", agent: "deploy", desc: "Dockerfile, .env.example, CI workflow & health checks",
-        about: "Prepares ready-to-use deployment files (Dockerfile, .env.example without real secrets, and GitHub Actions CI workflow), checks local app health, and summarizes recent logs.",
-        chips: [
-          "Prepare a Dockerfile, .env.example, and GitHub Actions ci.yml in workspace/deploy/."
+      { id: "deploy", label: "Deploy", mode: "task", agent: "deploy", desc: "Dockerfile, Compose, CI, health & schedules",
+        about: "Prepares deployment files (Dockerfile, docker-compose.yml, .env.example, GitHub Actions CI), checks health, and manages scheduled automations.",
+        chips: ["Prepare a Dockerfile, .env.example, and GitHub Actions ci.yml in workspace/deploy/."],
+        subSections: [
+          { id: "deploy_pkg", label: "Docker & CI", desc: "Dockerfile, docker-compose.yml, .env.example & CI",
+            about: "Generates reproducible container and CI/CD templates inside workspace/ without exposing real secret values.",
+            chips: ["Prepare a Dockerfile, docker-compose.yml, and ci.yml in workspace/deploy/."] },
+          { id: "deploy_sched", label: "Automation & Scheduler", desc: "Save & trigger recurring background tasks",
+            about: "Save any prompt as a recurring automation schedule and trigger it immediately as a background job.",
+            showSchedules: true,
+            chips: ["Audit the project for secrets and unpinned dependencies."] }
         ]},
-      { id: "security", label: "Security", mode: "task", agent: "security", desc: "Secret scan, risky code rules & tool permission audit",
-        about: "Scans the project for accidentally leaked API keys or passwords, flags risky code patterns (like eval or shell=True), finds unpinned packages, and audits which tools each agent is allowed to use.",
-        chips: [
-          "Scan the project for exposed secrets, risky code patterns, unpinned deps, and tool permissions."
+      { id: "security", label: "Security", mode: "task", agent: "security", desc: "Secret scan, AST rules, CVEs & tool audit",
+        about: "Scans the project for leaked secrets, risky code/AST patterns, package CVEs, and agent tool permissions.",
+        chips: ["Scan the project for exposed secrets, risky code patterns, unpinned deps, and tool permissions."],
+        subSections: [
+          { id: "sec_code", label: "Secrets & AST Audit", desc: "Exposed credentials, regex & Python AST checks",
+            about: "Scans project files for hardcoded API keys/tokens, .env git hygiene, and AST-level eval/exec/pickle/shell=True risks.",
+            chips: ["Run scan_secrets, scan_code, and scan_ast_risks and report findings with fixes."] },
+          { id: "sec_deps", label: "CVE & Tool Governance", desc: "OSV vulnerability lookup & agent permission audit",
+            about: "Checks pinned packages against OSV.dev for known CVEs and audits which agents have web ingestion vs side-effect tools.",
+            chips: ["Run check_dependencies, check_osv_vulnerabilities, and audit_agent_tools."] }
         ]}
     ];
 
     let activeSection = SECTIONS[0];
+    let activeSub = null;
     let lastOutputText = "";
     let lastOutputName = "netra-result.md";
     let currentReaderPath = "";
@@ -310,23 +375,68 @@
       bar.innerHTML = SECTIONS.map(s =>
         `<button class="sec-btn ${s.id === activeSection.id ? 'active' : ''}" onclick="selectSection('${s.id}')"><strong>${s.label}</strong></button>`
       ).join("");
-      document.getElementById("secTitle").textContent = activeSection.label;
-      document.getElementById("secDesc").textContent = activeSection.desc;
-      document.getElementById("secAbout").textContent = activeSection.about || "";
+
+      const subs = activeSection.subSections || [];
+      if (subs.length && (!activeSub || !subs.some(x => x.id === activeSub.id))) {
+        activeSub = subs[0];
+      } else if (!subs.length) {
+        activeSub = null;
+      }
+
+      const subBar = document.getElementById("subSectionBar");
+      subBar.innerHTML = subs.map(sub =>
+        `<button class="chip ${activeSub && sub.id === activeSub.id ? 'active' : ''}" style="${activeSub && sub.id === activeSub.id ? 'border-color:var(--accent);background:#22305c;color:#fff;' : ''}" onclick="selectSubSection('${sub.id}')">${escapeHtml(sub.label)}</button>`
+      ).join("");
+
+      const cur = activeSub || activeSection;
+      document.getElementById("secTitle").textContent = activeSub ? `${activeSection.label} — ${activeSub.label}` : activeSection.label;
+      document.getElementById("secDesc").textContent = cur.desc || activeSection.desc;
+      document.getElementById("secAbout").textContent = cur.about || activeSection.about || "";
       document.getElementById("approvalWrap").style.display = activeSection.mode === "task" ? "inline-flex" : "none";
+      const chipList = cur.chips || activeSection.chips || [];
       const chips = document.getElementById("promptChips");
-      chips.innerHTML = activeSection.chips.map((c, idx) =>
+      chips.innerHTML = chipList.map((c, idx) =>
         `<button class="chip" onclick="useChip(${idx})">${escapeHtml(c.slice(0, 72))}${c.length > 72 ? '...' : ''}</button>`
       ).join("");
+
+      const schedPanel = document.getElementById("schedulePanel");
+      if (schedPanel) {
+        const showSched = Boolean(activeSub && activeSub.showSchedules);
+        schedPanel.style.display = showSched ? "block" : "none";
+        if (showSched) loadSchedules();
+      }
     }
 
     function selectSection(id) {
       activeSection = SECTIONS.find(s => s.id === id) || SECTIONS[0];
-      async function loadPlugins() {
+      activeSub = null;
+      renderSections();
+    }
+
+    function selectSubSection(subId) {
+      const subs = activeSection.subSections || [];
+      activeSub = subs.find(x => x.id === subId) || null;
+      renderSections();
+    }
+
+    async function loadPlugins() {
       try {
         const res = await fetch("/plugins").then(r => r.json());
         for (const p of (res.plugins || [])) {
-          if (!SECTIONS.some(s => s.id === `plugin:${p.name}`)) {
+          const parent = p.parent ? SECTIONS.find(s => s.id === p.parent) : null;
+          if (parent) {
+            parent.subSections = parent.subSections || [];
+            if (!parent.subSections.some(x => x.id === `plugin:${p.name}`)) {
+              parent.subSections.push({
+                id: `plugin:${p.name}`,
+                label: p.label || p.name,
+                agent: p.name,
+                desc: p.description || "Custom plugin sub-agent",
+                about: p.about || p.description || "",
+                chips: p.chips && p.chips.length ? p.chips : [`Use ${p.name} on workspace files.`]
+              });
+            }
+          } else if (!SECTIONS.some(s => s.id === `plugin:${p.name}`)) {
             SECTIONS.push({
               id: `plugin:${p.name}`,
               label: p.label || p.name,
@@ -342,12 +452,10 @@
       } catch {}
     }
 
-    renderSections();
-    loadPlugins();
-    }
-
     function useChip(idx) {
-      document.getElementById("prompt").value = activeSection.chips[idx] || "";
+      const cur = activeSub || activeSection;
+      const list = cur.chips || activeSection.chips || [];
+      document.getElementById("prompt").value = list[idx] || "";
       document.getElementById("prompt").focus();
     }
 
@@ -546,10 +654,11 @@
       try {
         if (activeSection.mode === "task") {
           const require_approval = document.getElementById("reqApproval").checked ? true : null;
+          const targetAgent = (activeSub && activeSub.agent) ? activeSub.agent : activeSection.agent;
           const res = await fetch("/task", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ task, agent: activeSection.agent, require_approval })
+            body: JSON.stringify({ task, agent: targetAgent, require_approval })
           }).then(r => r.json());
           lastOutputText = res.result || "";
           lastOutputName = `${res.agent}-result.md`;
@@ -711,24 +820,46 @@
       await loadJobs();
     }
 
-    async function loadPlugins() {
+    async function loadSchedules() {
+      const box = document.getElementById("schedulesList");
+      if (!box) return;
       try {
-        const res = await fetch("/plugins").then(r => r.json());
-        for (const p of (res.plugins || [])) {
-          if (!SECTIONS.some(s => s.id === `plugin:${p.name}`)) {
-            SECTIONS.push({
-              id: `plugin:${p.name}`,
-              label: p.label || p.name,
-              mode: "task",
-              agent: p.name,
-              desc: p.description || "Custom plugin agent",
-              about: p.about || p.description || "",
-              chips: p.chips && p.chips.length ? p.chips : [`Use ${p.name} on workspace files.`]
-            });
-          }
+        const data = await fetch("/schedules").then(r => r.json());
+        const list = data.schedules || [];
+        if (!list.length) {
+          box.innerHTML = `<span class="muted">No saved schedules yet.</span>`;
+          return;
         }
-        renderSections();
-      } catch {}
+        box.innerHTML = list.map(s => `
+          <div class="step">
+            <div class="row" style="margin-top:0;">
+              <div><strong>${escapeHtml(s.name)}</strong> <span class="badge">${escapeHtml(s.cron)}</span></div>
+              <button class="sm ok" onclick="runScheduleNow('${s.schedule_id}')">Run Now</button>
+            </div>
+            <div class="muted" style="margin-top:4px;">${escapeHtml(s.task.slice(0, 100))}</div>
+          </div>
+        `).join("");
+      } catch {
+        box.textContent = "Failed to load schedules.";
+      }
+    }
+
+    async function saveAsSchedule() {
+      const task = document.getElementById("prompt").value.trim();
+      if (!task) return;
+      const name = task.slice(0, 32);
+      await fetch("/schedules", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, task, mode: "plan", cron: "daily" })
+      });
+      await loadSchedules();
+    }
+
+    async function runScheduleNow(id) {
+      await fetch(`/schedules/${id}/run`, { method: "POST" });
+      await loadJobs();
+      await loadSchedules();
     }
 
     renderSections();
