@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import {
   Activity,
   Check,
@@ -152,7 +153,15 @@ export function ActivityPanel({
       </div>
 
       <div className="hud-tab-body">
-        {tab === 'output' && (
+        <AnimatePresence mode="wait">
+          <motion.div
+            key={tab}
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -4 }}
+            transition={{ duration: 0.18, ease: 'easeOut' }}
+          >
+            {tab === 'output' && (
           <div className="hud-output-pane">
             {resultText && (
               <>
@@ -314,6 +323,8 @@ export function ActivityPanel({
             </div>
           </div>
         )}
+          </motion.div>
+        </AnimatePresence>
       </div>
     </aside>
   );

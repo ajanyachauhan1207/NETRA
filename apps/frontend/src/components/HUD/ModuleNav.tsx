@@ -1,3 +1,4 @@
+import { motion } from 'framer-motion';
 import {
   Activity,
   BarChart3,
@@ -46,12 +47,15 @@ export function ModuleNav({ activeModule, onSelectModule }: Props) {
           const Icon = mod.icon;
           const active = activeModule === mod.id;
           return (
-            <button
+            <motion.button
               key={mod.id}
+              whileHover={{ x: 4, scale: 1.015 }}
+              whileTap={{ scale: 0.985 }}
               className={`hud-nav-item ${active ? 'is-active' : ''}`}
               style={{ '--mod-color': mod.color } as React.CSSProperties}
               onClick={() => onSelectModule(mod)}
             >
+              {active && <motion.span layoutId="active-module-rail" className="hud-nav-rail" />}
               <span className="hud-nav-icon">
                 <Icon size={15} />
               </span>
@@ -59,7 +63,7 @@ export function ModuleNav({ activeModule, onSelectModule }: Props) {
                 <b>{mod.label}</b>
                 <small>{mod.subtitle}</small>
               </span>
-            </button>
+            </motion.button>
           );
         })}
       </div>

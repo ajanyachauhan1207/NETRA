@@ -16,8 +16,10 @@ export function Iris() {
       uAccent: { value: new THREE.Color('#e2a84b') },
       uSilver: { value: new THREE.Color('#dbeafe') },
       uIntensity: { value: 0.42 },
+      uDisplacement: { value: 1.0 },
       uWaveProgress: { value: -1.0 },
       uWaveIntensity: { value: 0.0 },
+      uWaveDirection: { value: 1.0 },
       uPupilRadius: { value: 0.27 },
       uErrorMode: { value: 0.0 },
       uNexusMix: { value: 0.0 },
@@ -27,15 +29,18 @@ export function Iris() {
     []
   );
 
-  // Subtle concave anatomical iris dish geometry
+  // Multi-ring 3D iris dish geometry (32 radial rings for vertex displacement relief)
   const geometry = useMemo(() => {
-    const geo = new THREE.CircleGeometry(1.48, 128);
+    const geo = new THREE.RingGeometry(0.22, 1.48, 128, 32);
     const pos = geo.attributes.position;
+    const uv = geo.attributes.uv;
     for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i);
       const y = pos.getY(i);
       const r = Math.hypot(x, y) / 1.48;
-      // Slightly concave toward the pupil like real iris anatomy
+      // Map UVs cleanly across [-1, 1] -> [0, 1]
+      uv.setXY(i, x / 2.96 + 0.5, y / 2.96 + 0.5);
+      // Anatomical concave iris dish curvature
       pos.setZ(i, (r * r - 0.35) * 0.14);
     }
     geo.computeVertexNormals();
@@ -62,6 +67,7 @@ export function Iris() {
     if (activeWave) {
       mat.uniforms.uWaveProgress.value = activeWave.progress;
       mat.uniforms.uWaveIntensity.value = activeWave.intensity * (1.0 - activeWave.progress);
+      mat.uniforms.uWaveDirection.value = activeWave.direction;
     } else {
       mat.uniforms.uWaveProgress.value = -1.0;
       mat.uniforms.uWaveIntensity.value = 0.0;

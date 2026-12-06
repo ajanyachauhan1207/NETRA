@@ -239,6 +239,8 @@ export default function App() {
       message: `Switched to ${mod.label}`,
     });
     sharedAnimationEngine.iris.setDesign(irisDesign, mod.color);
+    // Visual signal travels inward from sidebar -> central iris
+    sharedAnimationEngine.triggerWave(1.2, -1);
     if (mod.id === 'memory' || mod.id === 'automation' || mod.id === 'system') {
       setInspectorOpen(true);
     }
@@ -303,6 +305,7 @@ export default function App() {
     setNotice('');
 
     if (runMode === 'search') {
+      sharedAnimationEngine.triggerWave(1.3, -1); // Inward impulse from command bar -> pupil
       netraEventBridge.emit({
         type: 'AI_ANALYZING',
         module: activeModule.id,
@@ -340,6 +343,7 @@ export default function App() {
       return;
     }
 
+    sharedAnimationEngine.triggerWave(1.3, -1); // Inward impulse from command bar -> pupil
     netraEventBridge.emit({
       type: 'AI_PROCESSING',
       module: activeModule.id,
@@ -480,7 +484,16 @@ export default function App() {
   const pendingApprovals = useMemo(() => approvals.filter((a) => a.status === 'pending').length, [approvals]);
 
   return (
-    <div ref={rootRef} className="netra-viewport">
+    <div
+      ref={rootRef}
+      className="netra-viewport"
+      onPointerMove={(e) => {
+        const hx = ((e.clientX / window.innerWidth) - 0.5) * 10;
+        const hy = ((e.clientY / window.innerHeight) - 0.5) * 8;
+        rootRef.current?.style.setProperty('--hx', `${hx.toFixed(2)}px`);
+        rootRef.current?.style.setProperty('--hy', `${hy.toFixed(2)}px`);
+      }}
+    >
       {/* Full-Screen Dominant 3D Eye Scene */}
       <EyeScene
         onClickEye={() =>

@@ -477,3 +477,24 @@
 .fmt-table-row{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:8px;padding:5px 8px;border-bottom:1px solid rgba(255,255,255,.08);font-size:11px}
 
 @media(max-width:860px){.guide-grid{grid-template-columns:1fr}}
+
+
+/* Spatial 3D HUD Depth, Parallax Planes, Active Nav Rail & WebGL Fallback */
+.netra-viewport{--hx:0px;--hy:0px}
+.hud-overlay{perspective:1400px}
+.hud-topbar{transform:translate3d(calc(var(--hx) * -.25),calc(var(--hy) * -.25),0);box-shadow:0 12px 35px rgba(0,0,0,.45)}
+.hud-left-nav{transform:perspective(1100px) rotateY(3.5deg) translate3d(calc(var(--hx) * -.45),calc(var(--hy) * -.35),0);transition:transform .2s ease-out,border-color .25s,box-shadow .25s}
+.hud-left-nav:hover{border-color:rgba(56,189,248,.34);box-shadow:0 18px 48px rgba(0,217,255,.1)}
+.hud-right-panel{transform:perspective(1100px) rotateY(-3.5deg) translate3d(calc(var(--hx) * .45),calc(var(--hy) * -.35),0);transition:transform .2s ease-out,border-color .25s,box-shadow .25s}
+.hud-right-panel:hover{border-color:rgba(56,189,248,.34);box-shadow:0 18px 48px rgba(0,217,255,.1)}
+.hud-command-wrap{transform:translate3d(calc(var(--hx) * -.2),calc(var(--hy) * .3),0)}
+
+.hud-nav-item{position:relative;overflow:hidden}
+.hud-nav-rail{position:absolute;left:0;top:6px;bottom:6px;width:3px;border-radius:999px;background:var(--mod-color);box-shadow:0 0 10px var(--mod-color)}
+
+.webgl-fallback{position:absolute;inset:0;display:grid;place-items:center}
+.fallback-iris-ring{position:absolute;width:320px;height:320px;border-radius:50%;border:2px solid rgba(56,189,248,.35);box-shadow:0 0 50px rgba(0,217,255,.2)}
+.fallback-iris-core{position:absolute;width:270px;height:270px;border-radius:50%;background:radial-gradient(circle,#020408 26%,#1b3654 48%,#38bdf8 78%,#020408 100%);opacity:.88}
+.fallback-pupil{position:absolute;width:84px;height:84px;border-radius:50%;background:#010204;box-shadow:0 0 22px rgba(0,217,255,.45)}
+
+@media(prefers-reduced-motion:reduce){.hud-left-nav,.hud-right-panel,.hud-topbar,.hud-command-wrap{transform:none!important}}

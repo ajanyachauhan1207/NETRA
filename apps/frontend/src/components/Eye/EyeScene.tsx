@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { Component, type ReactNode, useRef } from 'react';
 import { Canvas, useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { sharedAnimationEngine } from '../../engine/AnimationEngine';
@@ -8,6 +8,25 @@ import { ImpulseSystem } from './ImpulseSystem';
 import { Iris } from './Iris';
 import { NeuralNetwork } from './NeuralNetwork';
 import { Pupil } from './Pupil';
+
+class WebGLErrorBoundary extends Component<{ children: ReactNode }, { hasError: boolean }> {
+  state = { hasError: false };
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="webgl-fallback" aria-label="NETRA Iris Fallback">
+          <div className="fallback-iris-ring" />
+          <div className="fallback-iris-core" />
+          <div className="fallback-pupil" />
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 type RigProps = {
   onClickEye?: () => void;
@@ -20,7 +39,6 @@ function EyeRig({ onClickEye }: RigProps) {
     const eng = sharedAnimationEngine;
     eng.step(dt);
 
-    // Smooth camera depth tracking per animation state
     camera.position.z = THREE.MathUtils.lerp(camera.position.z, eng.current.cameraZ, Math.min(1, dt * 3));
 
     if (groupRef.current) {
@@ -47,6 +65,10 @@ type SceneProps = {
 };
 
 export function EyeScene({ onClickEye }: SceneProps) {
+  const canWebGL =
+    typeof document !== 'undefined' &&
+    Boolean(document.createElement('canvas').getContext('webgl2') || document.createElement('canvas').getContext('webgl'));
+
   return (
     <div
       className="eye-canvas-container"
@@ -57,14 +79,24 @@ export function EyeScene({ onClickEye }: SceneProps) {
         sharedAnimationEngine.targetGaze.y = -ny * 0.55;
       }}
     >
-      <Canvas
-        dpr={[1, 1.75]}
-        camera={{ position: [0, 0, 5.2], fov: 42 }}
-        gl={{ antialias: true, alpha: true, powerPreference: 'high-performance' }}
-      >
-        <EyeLighting />
-        <EyeRig onClickEye={onClickEye} />
-      </Canvas>
+      {canWebGL ? (
+        <WebGLErrorBoundary>
+          <Canvas
+            dpr={[1, 1.75]}
+            camera={{ position: [0, 0, 5.2], fov: 42 }}
+            gl={{ antialias: true, alpha: true, powerPreference: 'high-performance' }}
+          >
+            <EyeLighting />
+            <EyeRig onClickEye={onClickEye} />
+          </Canvas>
+        </WebGLErrorBoundary>
+      ) : (
+        <div className="webgl-fallback" aria-label="NETRA Iris Fallback">
+          <div className="fallback-iris-ring" />
+          <div className="fallback-iris-core" />
+          <div className="fallback-pupil" />
+        </div>
+      )}
     </div>
   );
 }

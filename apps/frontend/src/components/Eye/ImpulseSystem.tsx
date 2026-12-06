@@ -5,7 +5,10 @@ import irisVert from '../../shaders/iris.vert?raw';
 import impulseFrag from '../../shaders/impulse.frag?raw';
 import { sharedAnimationEngine } from '../../engine/AnimationEngine';
 
-const PARTICLE_COUNT = 160;
+const PARTICLE_COUNT =
+  typeof navigator !== 'undefined' && navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4
+    ? 90
+    : 150;
 
 export function ImpulseSystem() {
   const instRef = useRef<THREE.InstancedMesh | null>(null);
@@ -16,14 +19,17 @@ export function ImpulseSystem() {
   const dummy = useMemo(() => new THREE.Object3D(), []);
   const seeds = useMemo(
     () =>
-      Array.from({ length: PARTICLE_COUNT }, () => ({
-        angle: Math.random() * Math.PI * 2,
-        radius: 1.55 + Math.random() * 2.1,
-        z: (Math.random() - 0.5) * 1.8,
-        speed: 0.15 + Math.random() * 0.35,
-        size: 0.012 + Math.random() * 0.022,
-        phase: Math.random() * Math.PI * 2,
-      })),
+      Array.from({ length: PARTICLE_COUNT }, (_, idx) => {
+        const distant = idx % 3 === 0;
+        return {
+          angle: Math.random() * Math.PI * 2,
+          radius: distant ? 2.4 + Math.random() * 2.2 : 1.55 + Math.random() * 1.4,
+          z: distant ? -2.2 + Math.random() * 1.5 : (Math.random() - 0.5) * 1.6,
+          speed: distant ? 0.06 + Math.random() * 0.14 : 0.16 + Math.random() * 0.3,
+          size: distant ? 0.008 + Math.random() * 0.014 : 0.012 + Math.random() * 0.02,
+          phase: Math.random() * Math.PI * 2,
+        };
+      }),
     []
   );
 

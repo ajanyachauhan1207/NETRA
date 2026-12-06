@@ -37,7 +37,7 @@ export function NeuralNetwork() {
         const z = (rn * rn - 0.35) * 0.14 + 0.045;
 
         positions.push(prevX, prevY, prevZ, x, y, z);
-        uvs.push((s - 1) / segments, 0.5, u, 0.5);
+        uvs.push((s - 1) / segments, t / trunks, u, t / trunks);
 
         if (s === 6 || s === 11) {
           juncs.push({ x, y, z: z + 0.004, phase: t * 0.7 + s });
@@ -57,7 +57,7 @@ export function NeuralNetwork() {
             const brn = br / 1.48;
             const nz = (brn * brn - 0.35) * 0.14 + 0.048;
             positions.push(bx, by, bz, nx, ny, nz);
-            uvs.push(0.4 + ((bs - 1) / 6) * 0.6, 0.5, 0.4 + bu * 0.6, 0.5);
+            uvs.push(0.4 + ((bs - 1) / 6) * 0.6, (t + 0.5) / trunks, 0.4 + bu * 0.6, (t + 0.5) / trunks);
             bx = nx;
             by = ny;
             bz = nz;
@@ -85,6 +85,7 @@ export function NeuralNetwork() {
       uSpeed: { value: 0.55 },
       uWaveProgress: { value: -1.0 },
       uWaveIntensity: { value: 0.0 },
+      uWaveDirection: { value: 1.0 },
       uNexusMix: { value: 0.0 },
       uNeuralMix: { value: 1.0 },
     }),
@@ -108,6 +109,7 @@ export function NeuralNetwork() {
       if (wave) {
         matRef.current.uniforms.uWaveProgress.value = wave.progress;
         matRef.current.uniforms.uWaveIntensity.value = wave.intensity * (1.0 - wave.progress);
+        matRef.current.uniforms.uWaveDirection.value = wave.direction;
       } else {
         matRef.current.uniforms.uWaveProgress.value = -1.0;
         matRef.current.uniforms.uWaveIntensity.value = 0.0;

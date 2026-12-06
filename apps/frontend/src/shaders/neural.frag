@@ -5,6 +5,7 @@ uniform float uIntensity;
 uniform float uSpeed;
 uniform float uWaveProgress;
 uniform float uWaveIntensity;
+uniform float uWaveDirection;
 uniform float uNexusMix;
 uniform float uNeuralMix;
 
@@ -28,18 +29,23 @@ void main() {
   if (uNeuralMix < 0.02) discard;
 
   float d = vUv.x;
-  float pulsePos = fract(uTime * uSpeed * 0.45 - d * 0.35);
-  float pulse = exp(-pow((d - pulsePos) * 9.5, 2.0));
+  float seed = vUv.y; // Per-pathway randomized phase offset
 
-  float sparkPos = fract(uTime * uSpeed * 0.9 + 0.37);
-  float spark = exp(-pow((d - sparkPos) * 15.0, 2.0)) * 0.65;
+  // Controlled randomized electrical pulses along individual pathways
+  float pulsePos = fract(uTime * uSpeed * (0.38 + seed * 0.18) + seed * 1.7);
+  float pulse = exp(-pow((d - pulsePos) * 10.0, 2.0));
 
-  float waveHit = exp(-pow((d - uWaveProgress) * 8.0, 2.0)) * uWaveIntensity;
+  float sparkPos = fract(uTime * uSpeed * 0.85 + seed * 3.1);
+  float spark = exp(-pow((d - sparkPos) * 16.0, 2.0)) * 0.65;
 
-  float glow = 0.20 + pulse * (0.72 + uIntensity * 0.62) + spark + waveHit * 1.2;
+  // Bidirectional wave illumination (inward on request, outward on response)
+  float waveTarget = uWaveDirection > 0.0 ? uWaveProgress : (1.0 - uWaveProgress);
+  float waveHit = exp(-pow((d - waveTarget) * 8.5, 2.0)) * uWaveIntensity;
+
+  float glow = 0.18 + pulse * (0.72 + uIntensity * 0.65) + spark + waveHit * 1.3;
   vec3 baseCol = mix(uPrimary, nexusCol(vPos), uNexusMix);
-  vec3 col = mix(baseCol, uAccent, clamp(pulse * 0.48 + waveHit * 0.65, 0.0, 1.0));
+  vec3 col = mix(baseCol, uAccent, clamp(pulse * 0.45 + waveHit * 0.7, 0.0, 1.0));
 
   float edgeFade = smoothstep(0.0, 0.06, d) * smoothstep(1.0, 0.88, d);
-  gl_FragColor = vec4(col * glow * 1.3, clamp(glow * edgeFade * uNeuralMix, 0.0, 0.92));
+  gl_FragColor = vec4(col * glow * 1.3, clamp(glow * edgeFade * uNeuralMix, 0.0, 0.94));
 }
