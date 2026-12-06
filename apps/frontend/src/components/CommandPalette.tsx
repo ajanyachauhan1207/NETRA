@@ -7,7 +7,7 @@ type Props = {
   onClose: () => void;
   plugins: PluginInfo[];
   templates: WorkflowTemplate[];
-  onNavigate: (view: 'overview' | 'agents' | 'workspace' | 'memory' | 'systems') => void;
+  onNavigate: (view: 'overview' | 'agents' | 'workspace' | 'memory' | 'automations' | 'systems') => void;
   onSelectAgent: (id: AgentId | 'core', pluginName?: string | null) => void;
   onRunTemplate: (tpl: WorkflowTemplate) => void;
 };
@@ -34,6 +34,7 @@ export function CommandPalette({
       { id: 'v-agents', group: 'VIEW', title: 'Agent Field', subtitle: '8 Core Agents & Sub-domains', run: () => onNavigate('agents') },
       { id: 'v-workspace', group: 'VIEW', title: 'Workspace', subtitle: 'Pipeline, Templates & Files', run: () => onNavigate('workspace') },
       { id: 'v-memory', group: 'VIEW', title: 'Memory', subtitle: 'Hybrid RAG & Knowledge Graph', run: () => onNavigate('memory') },
+      { id: 'v-automations', group: 'VIEW', title: 'Automations', subtitle: 'Schedules & Webhook Builder', run: () => onNavigate('automations') },
       { id: 'v-systems', group: 'VIEW', title: 'Systems', subtitle: 'Neural Router, Approvals & Audit', run: () => onNavigate('systems') },
       ...agents.map((a) => ({
         id: `ag-${a.id}`,

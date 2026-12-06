@@ -4,6 +4,7 @@ import {
   Activity,
   ArrowUpRight,
   AudioLines,
+  CalendarClock,
   ChevronDown,
   Command,
   Eye,
@@ -29,10 +30,12 @@ import {
   type PipelineNode,
   type PluginInfo,
   type RouterPrediction,
+  type ScheduleItem,
   type WorkflowTemplate,
   type WorkspaceFileItem,
 } from './lib/netra';
 import { AgentSubdomains } from './components/AgentSubdomains';
+import { AutomationsPanel } from './components/AutomationsPanel';
 import { CommandPalette } from './components/CommandPalette';
 import { MemoryPanel } from './components/MemoryPanel';
 import { SettingsModal } from './components/SettingsModal';
@@ -44,6 +47,7 @@ const navItems = [
   { id: 'agents', label: 'Agent field', icon: Network },
   { id: 'workspace', label: 'Workspace', icon: TerminalSquare },
   { id: 'memory', label: 'Memory', icon: Layers3 },
+  { id: 'automations', label: 'Automate', icon: CalendarClock },
   { id: 'systems', label: 'Systems', icon: Activity },
 ] as const;
 type View = (typeof navItems)[number]['id'];
@@ -76,6 +80,7 @@ export default function App() {
   const [graph, setGraph] = useState<GraphSummary | null>(null);
   const [metrics, setMetrics] = useState<MetricsSummary | null>(null);
   const [approvals, setApprovals] = useState<ApprovalItem[]>([]);
+  const [schedules, setSchedules] = useState<ScheduleItem[]>([]);
   const [auditEntries, setAuditEntries] = useState<AuditEntry[]>([]);
   const [dockPrediction, setDockPrediction] = useState<RouterPrediction | null>(null);
   const [listening, setListening] = useState(false);
@@ -110,7 +115,7 @@ export default function App() {
       return;
     }
 
-    const [pl, tp, fl, ms, gr, mt, ap] = await Promise.allSettled([
+    const [pl, tp, fl, ms, gr, mt, ap, sc] = await Promise.allSettled([
       netraApi.listPlugins(),
       netraApi.listTemplates(),
       netraApi.listWorkspaceFiles(),
@@ -118,6 +123,7 @@ export default function App() {
       netraApi.getGraph(),
       netraApi.getMetrics(),
       netraApi.listApprovals(),
+      netraApi.listSchedules(),
     ]);
 
     if (pl.status === 'fulfilled') setPlugins(pl.value.plugins || []);
@@ -127,6 +133,7 @@ export default function App() {
     if (gr.status === 'fulfilled') setGraph(gr.value);
     if (mt.status === 'fulfilled') setMetrics(mt.value);
     if (ap.status === 'fulfilled') setApprovals(ap.value || []);
+    if (sc.status === 'fulfilled') setSchedules(sc.value.schedules || []);
 
     if (
       pl.status === 'rejected' &&
@@ -422,6 +429,10 @@ export default function App() {
                 <>
                   Collective memory<span>.</span>
                 </>
+              ) : view === 'automations' ? (
+                <>
+                  Autonomous triggers<span>.</span>
+                </>
               ) : (
                 <>
                   System observability<span>.</span>
@@ -649,6 +660,15 @@ export default function App() {
 
         {view === 'memory' && (
           <MemoryPanel memoryStats={memoryStats} graph={graph} onRefresh={refreshAll} />
+        )}
+
+        {view === 'automations' && (
+          <AutomationsPanel
+            schedules={schedules}
+            templates={templates}
+            onRefresh={refreshAll}
+            onNotify={setNotice}
+          />
         )}
 
         {view === 'systems' && (

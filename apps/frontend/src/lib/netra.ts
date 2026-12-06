@@ -115,11 +115,27 @@ export type MemoryHit = {
   score?: number;
 };
 
+export type GraphEdge = {
+  src: string;
+  relation: string;
+  dst: string;
+  meta?: Record<string, unknown>;
+};
+
 export type GraphSummary = {
   nodes?: number;
   edges?: number;
-  entities?: Array<{ id?: string; label?: string; kind?: string }>;
-  relations?: Array<{ source: string; target: string; relation: string }>;
+  recent?: GraphEdge[];
+};
+
+export type ScheduleItem = {
+  schedule_id: string;
+  name: string;
+  task: string;
+  mode: string;
+  cron: string;
+  created_at?: string;
+  last_run?: string | null;
 };
 
 const KEY_STORAGE = 'netra_api_key';
@@ -210,6 +226,30 @@ export const netraApi = {
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return res.text();
   },
+  fetchWorkspaceBlobUrl: async (path: string) => {
+    const key = getStoredApiKey();
+    const res = await fetch(`${BASE_URL}/workspace/file?path=${encodeURIComponent(path)}`, {
+      headers: key ? { 'X-API-Key': key } : undefined,
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const blob = await res.blob();
+    return URL.createObjectURL(blob);
+  },
+  listSchedules: () => apiFetch<{ schedules: ScheduleItem[] }>('/schedules'),
+  createSchedule: (name: string, task: string, mode: 'task' | 'plan' = 'plan', cron = 'daily') =>
+    apiFetch<ScheduleItem>('/schedules', {
+      method: 'POST',
+      body: JSON.stringify({ name, task, mode, cron }),
+    }),
+  runSchedule: (id: string) =>
+    apiFetch<Record<string, unknown>>(`/schedules/${encodeURIComponent(id)}/run`, { method: 'POST' }),
+  deleteSchedule: (id: string) =>
+    apiFetch<{ deleted: string }>(`/schedules/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  triggerWebhook: (hookName: string, body: { task?: string; template_id?: string; mode?: string }) =>
+    apiFetch<{ hook: string; job_id: string; status: string; mode: string }>(
+      `/webhooks/${encodeURIComponent(hookName)}`,
+      { method: 'POST', body: JSON.stringify(body) }
+    ),
   getMemoryStats: () => apiFetch<{ total_chunks: number; by_kind: Record<string, number> }>('/memory/stats'),
   searchMemory: (q: string, k = 6) =>
     apiFetch<{ query: string; hits: MemoryHit[] }>(`/memory/search?q=${encodeURIComponent(q)}&k=${k}`),

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   ArrowUpRight,
   BookmarkPlus,
@@ -6,11 +6,13 @@ import {
   Download,
   FileText,
   FolderOpen,
+  Image as ImageIcon,
   Loader2,
   Play,
   Trash2,
   UploadCloud,
   AlertTriangle,
+  X,
 } from 'lucide-react';
 import {
   netraApi,
@@ -64,6 +66,12 @@ export function WorkspacePanel({
   const [dragging, setDragging] = useState(false);
   const [previewPath, setPreviewPath] = useState<string | null>(null);
   const [previewText, setPreviewText] = useState<string>('');
+  const [comparePath, setComparePath] = useState<string>('');
+  const [compareText, setCompareText] = useState<string>('');
+  const [lightbox, setLightbox] = useState<{ path: string; url: string } | null>(null);
+  const snapshotsRef = useRef<Record<string, string>>({});
+
+  const isImageFile = (path: string) => /\.(png|jpe?g|webp|gif)$/i.test(path);
 
   async function handleSaveTemplate() {
     const cleanPrompt = prompt.trim();
@@ -110,15 +118,59 @@ export function WorkspacePanel({
   }
 
   async function openPreview(path: string) {
+    if (isImageFile(path)) {
+      try {
+        const url = await netraApi.fetchWorkspaceBlobUrl(path);
+        setLightbox({ path, url });
+      } catch (err) {
+        onNotify(err instanceof Error ? err.message : 'Failed to load image');
+      }
+      return;
+    }
     setPreviewPath(path);
     setPreviewText('Loading…');
+    setComparePath('');
+    setCompareText('');
     try {
-      const txt = await netraApi.fetchWorkspaceText(path);
-      setPreviewText(txt.slice(0, 6000));
+      const txt = (await netraApi.fetchWorkspaceText(path)).slice(0, 6000);
+      if (snapshotsRef.current[path] && snapshotsRef.current[path] !== txt) {
+        setComparePath(`${path} (previous)`);
+        setCompareText(snapshotsRef.current[path]);
+      }
+      snapshotsRef.current[path] = txt;
+      setPreviewText(txt);
     } catch (err) {
       setPreviewText(err instanceof Error ? err.message : 'Failed to preview file');
     }
   }
+
+  async function handleCompareChange(otherPath: string) {
+    setComparePath(otherPath);
+    if (!otherPath) {
+      setCompareText('');
+      return;
+    }
+    try {
+      const txt = await netraApi.fetchWorkspaceText(otherPath);
+      setCompareText(txt.slice(0, 6000));
+    } catch {
+      setCompareText('');
+    }
+  }
+
+  const diffLines = useMemo(() => {
+    if (!comparePath || !compareText) return null;
+    const a = compareText.split('\n');
+    const b = previewText.split('\n');
+    const maxLen = Math.max(a.length, b.length);
+    const rows: Array<{ kind: 'same' | 'add' | 'del'; left: string; right: string; num: number }> = [];
+    for (let i = 0; i < Math.min(maxLen, 200); i++) {
+      const l = a[i] ?? '';
+      const r = b[i] ?? '';
+      rows.push({ kind: l === r ? 'same' : r && !l ? 'add' : l && !r ? 'del' : 'add', left: l, right: r, num: i + 1 });
+    }
+    return rows;
+  }, [comparePath, compareText, previewText]);
 
   return (
     <section className="alternate-panel workspace-layout">
@@ -290,7 +342,7 @@ export function WorkspacePanel({
               files.slice(0, 20).map((f) => (
                 <div key={f.path} className="file-row">
                   <button className="file-name" onClick={() => openPreview(f.path)}>
-                    <FileText size={13} />
+                    {isImageFile(f.path) ? <ImageIcon size={13} /> : <FileText size={13} />}
                     <span>{f.path}</span>
                   </button>
                   <small>{(f.bytes / 1024).toFixed(1)} KB</small>
@@ -310,13 +362,96 @@ export function WorkspacePanel({
 
       {previewPath && (
         <div className="result-panel">
-          <div className="files-head">
+          <div className="files-head" style={{ flexWrap: 'wrap', gap: 10 }}>
             <span className="micro-label">PREVIEW · {previewPath}</span>
-            <button className="text-link" onClick={() => setPreviewPath(null)}>
-              CLOSE
-            </button>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+              <select
+                className="diff-select"
+                value={comparePath}
+                onChange={(e) => handleCompareChange(e.target.value)}
+              >
+                <option value="">Single View</option>
+                {files
+                  .filter((f) => f.path !== previewPath && !isImageFile(f.path))
+                  .slice(0, 20)
+                  .map((f) => (
+                    <option key={f.path} value={f.path}>
+                      Diff vs {f.path}
+                    </option>
+                  ))}
+              </select>
+              <button className="text-link" onClick={() => setPreviewPath(null)}>
+                CLOSE
+              </button>
+            </div>
           </div>
-          <pre>{previewText}</pre>
+          {diffLines ? (
+            <div className="diff-grid">
+              <div className="diff-col">
+                <div className="micro-label">{comparePath}</div>
+                <div className="diff-lines">
+                  {diffLines.map((row) => (
+                    <div key={`l-${row.num}`} className={`diff-line ${row.left !== row.right ? 'diff-del' : ''}`}>
+                      <span>{row.num}</span>
+                      <code>{row.left}</code>
+                    </div>
+                  ))}
+                </div>
+              </div>
+              <div className="diff-col">
+                <div className="micro-label">{previewPath}</div>
+                <div className="diff-lines">
+                  {diffLines.map((row) => (
+                    <div key={`r-${row.num}`} className={`diff-line ${row.left !== row.right ? 'diff-add' : ''}`}>
+                      <span>{row.num}</span>
+                      <code>{row.right}</code>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          ) : (
+            <pre>{previewText}</pre>
+          )}
+        </div>
+      )}
+
+      {lightbox && (
+        <div
+          className="modal-backdrop"
+          onClick={() => {
+            URL.revokeObjectURL(lightbox.url);
+            setLightbox(null);
+          }}
+        >
+          <div className="modal-card lightbox-card" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-head">
+              <span className="modal-title">
+                <ImageIcon size={15} /> {lightbox.path}
+              </span>
+              <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+                <a
+                  className="btn-ghost"
+                  href={netraApi.workspaceFileUrl(lightbox.path, true)}
+                  title="Download image"
+                >
+                  <Download size={13} /> DOWNLOAD
+                </a>
+                <button
+                  className="icon-button"
+                  onClick={() => {
+                    URL.revokeObjectURL(lightbox.url);
+                    setLightbox(null);
+                  }}
+                >
+                  <X size={16} />
+                </button>
+              </div>
+            </div>
+            <div className="lightbox-body">
+              <img src={lightbox.url} alt={lightbox.path} />
+            </div>
+          </div>
         </div>
       )}
 
