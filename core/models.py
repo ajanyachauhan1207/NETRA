@@ -21,9 +21,9 @@ class TaskRequest(BaseModel):
     """Body of POST /task."""
 
     task: str = Field(..., min_length=1, description="What NETRA should do.")
-    agent: AgentName | None = Field(
+    agent: str | None = Field(
         default=None,
-        description="Optional specialist agent to run directly, bypassing router.",
+        description="Optional specialist agent or plugin name to run directly.",
     )
     require_approval: bool | None = Field(
         default=None,
@@ -35,7 +35,7 @@ class TaskState(BaseModel):
     """State passed through the LangGraph orchestrator."""
 
     task: str
-    agent: AgentName | None = None
+    agent: str | None = None
     result: str = ""
     require_approval: bool = False
     tier: str = "balanced"
@@ -47,7 +47,7 @@ class TaskResponse(BaseModel):
     """Result returned by POST /task."""
 
     task: str
-    agent: AgentName
+    agent: str
     result: str
     status: str = "completed"
     approval_id: str | None = None
@@ -95,7 +95,7 @@ class Subtask(BaseModel):
     """One planned step assigned to a specialist agent."""
 
     step: int
-    agent: AgentName
+    agent: str
     instruction: str
 
 
@@ -112,7 +112,7 @@ class StructuredAgentResult(BaseModel):
     """Typed agent output contract (Blueprint Part III §10 / Part V §19)."""
 
     task_id: str = Field(default_factory=_new_id)
-    agent: AgentName
+    agent: str
     status: str = "ok"
     summary: str
     evidence: list[str] = Field(default_factory=list)

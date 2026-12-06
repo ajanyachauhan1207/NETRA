@@ -9,6 +9,7 @@ from agents.eval_agent import _judge, ungrounded_numbers, ungrounded_urls
 from core import knowledge_graph, memory
 from core.llm import ask
 from core.neural_router import predict_tier, predict_workflow
+from core.plugins import get_plugin_module, list_plugins
 from core.trace import emit_progress
 from core.models import (
     ArtifactReference,
@@ -55,6 +56,27 @@ Step results:
 {context}"""
 
 
+def _all_agents() -> dict:
+    """Core agents plus any dynamically loaded plugins."""
+    merged = dict(AGENTS)
+    for p in list_plugins():
+        mod = get_plugin_module(p["name"])
+        if mod is not None:
+            merged[p["name"]] = mod
+    return merged
+
+
+def _plan_prompt(task: str) -> str:
+    plugins = list_plugins()
+    if not plugins:
+        return PLAN_PROMPT.format(task=task)
+    extra = "\n".join(f"- {p['name']}: {p['description']}" for p in plugins)
+    return PLAN_PROMPT.replace(
+        "Use the fewest steps needed.",
+        f"{extra}\nUse the fewest steps needed.",
+    ).format(task=task)
+
+
 def make_plan(task: str) -> list[dict]:
     """Use the Neural Orchestrator workflow head when confident, else ask the LLM."""
     try:
@@ -64,17 +86,18 @@ def make_plan(task: str) -> list[dict]:
             return wf
     except Exception:
         pass
-    raw = ask(PLAN_PROMPT.format(task=task), tier="fast")
+    raw = ask(_plan_prompt(task), tier="fast")
     match = re.search(r"\[.*\]", raw, re.S)
     try:
         steps = json.loads(match.group(0)) if match else []
     except json.JSONDecodeError:
         steps = []
+    available = _all_agents()
     valid = [
         s
         for s in steps
         if isinstance(s, dict)
-        and s.get("agent") in AGENTS
+        and s.get("agent") in available
         and s.get("instruction")
     ]
     return valid[:6] or [{"agent": "research", "instruction": task}]
@@ -135,7 +158,7 @@ def _extract_tool_calls(steps) -> list[ToolCallRecord]:
 
 def _run_once(name: str, instruction: str):
     """Run one agent once. Return (answer, evidence, problems, res)."""
-    module = AGENTS[name]
+    module = _all_agents()[name]
     try:
         chosen_tier = predict_tier(instruction)["tier"]
     except Exception:

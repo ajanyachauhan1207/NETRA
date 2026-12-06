@@ -12,6 +12,7 @@ from agents.vision import run as run_vision
 from core.llm import ask
 from core.models import AgentName, TaskResponse, TaskState
 from core.neural_router import predict_agent, predict_tier
+from core.plugins import get_plugin_module, match_plugin_keyword
 
 _VALID: tuple[str, ...] = (
     "research",
@@ -161,13 +162,32 @@ orchestrator = build_graph()
 
 
 def run_task(task: str, require_approval: bool = False, tier: str | None = None) -> TaskResponse:
-    """Run a task through the orchestrator and return the API model."""
+    """Run a task through the orchestrator (or a matched plugin) and return the API model."""
     chosen_tier = tier
     if chosen_tier is None:
         try:
             chosen_tier = predict_tier(task)["tier"]
         except Exception:
             chosen_tier = "balanced"
+    plugin_hit = match_plugin_keyword(task)
+    if plugin_hit:
+        pmod = get_plugin_module(plugin_hit)
+        if pmod is not None:
+            out = pmod.run(
+                TaskState(
+                    task=task,
+                    agent=plugin_hit,
+                    require_approval=require_approval,
+                    tier=chosen_tier,
+                )
+            )
+            return TaskResponse(
+                task=task,
+                agent=plugin_hit,
+                result=out.get("result", ""),
+                status=out.get("status", "completed"),
+                approval_id=out.get("approval_id"),
+            )
     final = orchestrator.invoke(
         TaskState(task=task, require_approval=require_approval, tier=chosen_tier)
     )

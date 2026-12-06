@@ -33,6 +33,7 @@ from core.models import (
 )
 from core.orchestrator import run_task
 from core.planner import AGENTS, run_plan
+from core.plugins import get_plugin_module, list_plugins, load_plugins
 from core.policies import decide_approval, list_approvals
 from core.rbac import record_audit, require_role
 from core.tools import WORKSPACE, _safe, project_workspace
@@ -192,7 +193,7 @@ def create_task(body: TaskRequest) -> TaskResponse:
         except Exception:
             req_approval = False
     if body.agent is not None:
-        mod = AGENTS.get(body.agent)
+        mod = AGENTS.get(body.agent) or get_plugin_module(body.agent)
         if mod is None:
             raise HTTPException(status_code=404, detail=f"Unknown agent: {body.agent}")
         out = mod.run(TaskState(task=body.task, agent=body.agent, require_approval=req_approval))
@@ -388,6 +389,21 @@ async def stream_job(job_id: str):
 def admin_cleanup(max_age_days: int = 30) -> dict:
     """Prune old run log entries according to retention policy."""
     return {"logs": prune_logs(max_age_days=max(1, int(max_age_days)))}
+
+
+@app.get("/plugins")
+def plugins_list() -> dict:
+    """List dynamically loaded custom agent plugins."""
+    items = list_plugins()
+    return {"plugins": items, "count": len(items)}
+
+
+@app.post("/plugins/reload", dependencies=[Depends(_require_admin)])
+def plugins_reload() -> dict:
+    """Reload custom agent plugins from plugins/."""
+    load_plugins()
+    items = list_plugins()
+    return {"plugins": items, "count": len(items)}
 
 
 @app.get("/admin/migrations", dependencies=[Depends(_require_admin)])

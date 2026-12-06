@@ -322,7 +322,28 @@
 
     function selectSection(id) {
       activeSection = SECTIONS.find(s => s.id === id) || SECTIONS[0];
-      renderSections();
+      async function loadPlugins() {
+      try {
+        const res = await fetch("/plugins").then(r => r.json());
+        for (const p of (res.plugins || [])) {
+          if (!SECTIONS.some(s => s.id === `plugin:${p.name}`)) {
+            SECTIONS.push({
+              id: `plugin:${p.name}`,
+              label: p.label || p.name,
+              mode: "task",
+              agent: p.name,
+              desc: p.description || "Custom plugin agent",
+              about: p.about || p.description || "",
+              chips: p.chips && p.chips.length ? p.chips : [`Use ${p.name} on workspace files.`]
+            });
+          }
+        }
+        renderSections();
+      } catch {}
+    }
+
+    renderSections();
+    loadPlugins();
     }
 
     function useChip(idx) {
@@ -690,7 +711,28 @@
       await loadJobs();
     }
 
+    async function loadPlugins() {
+      try {
+        const res = await fetch("/plugins").then(r => r.json());
+        for (const p of (res.plugins || [])) {
+          if (!SECTIONS.some(s => s.id === `plugin:${p.name}`)) {
+            SECTIONS.push({
+              id: `plugin:${p.name}`,
+              label: p.label || p.name,
+              mode: "task",
+              agent: p.name,
+              desc: p.description || "Custom plugin agent",
+              about: p.about || p.description || "",
+              chips: p.chips && p.chips.length ? p.chips : [`Use ${p.name} on workspace files.`]
+            });
+          }
+        }
+        renderSections();
+      } catch {}
+    }
+
     renderSections();
+    loadPlugins();
     refreshStatus();
     loadApprovals();
     loadFiles();
