@@ -23,7 +23,8 @@ class SecurityAgent(BaseAgent):
         "and a concrete fix. Never print secret values, use the masked preview. "
         "Never say the project is secure. State which checks ran and what they "
         "cannot cover: secrets in git history and runtime behavior. "
-        "Use only tool output."
+        "Only cite exact numbers, line numbers, and strings from tool output; "
+        "never invent scores, percentages, or decimal numbers."
     )
 
 
