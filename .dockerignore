@@ -7,3 +7,4 @@ logs/
 memory/
 workspace/
 evals/
+apps/frontend/node_modules/
