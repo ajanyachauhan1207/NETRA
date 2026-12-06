@@ -9,7 +9,7 @@ export function Pupil() {
   useFrame(() => {
     const mesh = meshRef.current;
     if (!mesh) return;
-    const scale = sharedAnimationEngine.current.pupilScale;
+    const scale = sharedAnimationEngine.iris.pupilSize;
     const collapse = 1.0 - sharedAnimationEngine.closingProgress * 0.7;
     mesh.scale.set(scale * collapse, scale * collapse, 1);
   });
@@ -17,14 +17,14 @@ export function Pupil() {
   return (
     <group>
       {/* Deep recessed obsidian pupil */}
-      <mesh ref={meshRef} position={[0, 0, -0.02]}>
-        <circleGeometry args={[0.41, 64]} />
-        <meshStandardMaterial color="#010204" roughness={0.18} metalness={0.25} />
+      <mesh ref={meshRef} position={[0, 0, 0.02]}>
+        <circleGeometry args={[0.42, 64]} />
+        <meshBasicMaterial color="#010204" />
       </mesh>
-      {/* Subtle dark sclera / limbal housing behind iris */}
-      <mesh position={[0, 0, -0.08]}>
-        <sphereGeometry args={[1.55, 64, 64]} />
-        <meshStandardMaterial color="#03060b" roughness={0.55} metalness={0.15} />
+      {/* Flat dark backing disc behind the iris (never occludes z > 0) */}
+      <mesh position={[0, 0, -0.05]}>
+        <circleGeometry args={[1.53, 64]} />
+        <meshBasicMaterial color="#020408" />
       </mesh>
     </group>
   );
