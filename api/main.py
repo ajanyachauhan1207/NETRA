@@ -42,7 +42,7 @@ from core.plugins import get_plugin_module, list_plugins, load_plugins
 from core.policies import decide_approval, list_approvals
 from core.rbac import list_audit, record_audit, require_role
 from core.scheduler import create_schedule, delete_schedule, list_schedules, trigger_schedule
-from core.search_engine import run_search
+from core.search_engine import run_search, stream_search
 from core.templates import delete_template, list_templates, save_template
 from core.tools import WORKSPACE, _safe, project_workspace
 from core.trace import prune_logs
@@ -199,6 +199,28 @@ class SearchRequest(BaseModel):
 def search_engine_post(body: SearchRequest) -> dict:
     """AI Search Engine: combine live web search, shared memory, and synthesized answer."""
     return run_search(body.query, max_results=body.max_results, tier=body.tier, depth=body.depth)
+
+
+@app.post("/search/stream", dependencies=[Depends(_require_viewer)])
+async def search_engine_stream(body: SearchRequest):
+    """Streaming SSE AI Search Engine for immediate low-latency output."""
+    _DONE = object()
+
+    async def _gen():
+        it = stream_search(
+            body.query,
+            max_results=body.max_results,
+            tier=body.tier,
+            depth=body.depth,
+        )
+        while True:
+            item = await asyncio.to_thread(next, it, _DONE)
+            if item is _DONE:
+                break
+            kind, payload = item
+            yield f"event: {kind}\ndata: {json.dumps({'data': payload}, default=str)}\n\n"
+
+    return StreamingResponse(_gen(), media_type="text/event-stream")
 
 
 @app.get("/search", dependencies=[Depends(_require_viewer)])

@@ -11,6 +11,7 @@ import { useVoiceAmplitude } from './hooks/useVoiceAmplitude';
 import {
   netraApi,
   streamJob,
+  streamSearch,
   type ApprovalItem,
   type AuditEntry,
   type GraphSummary,
@@ -382,34 +383,50 @@ export default function App() {
         intensity: 1.25,
         message: `Searching web & memory: "${rawValue.slice(0, 44)}${rawValue.length > 44 ? '…' : ''}"`,
       });
-      try {
-        const res = await netraApi.searchEngine(rawValue, runTier, depth);
-        const ans = res.answer || 'No results returned.';
-        const srcs = res.sources || [];
-        setResultText(ans);
-        setSearchSources(srcs);
-        pushHistory({
-          prompt: rawValue,
-          mode: 'search',
-          tier: runTier,
-          moduleLabel: activeModule.label,
-          answer: ans,
-          sources: srcs,
-        });
-        netraEventBridge.emit({
-          type: 'AI_SUCCESS',
-          module: activeModule.id,
-          message: `Search complete · ${srcs.length} sources cited (${runTier})`,
-        });
-        setPrompt('');
-        window.setTimeout(() => {
-          netraEventBridge.emit({ type: 'AI_IDLE', message: 'Standing by' });
-        }, 2800);
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : 'Search failed';
-        setNotice(msg);
-        netraEventBridge.emit({ type: 'AI_ERROR', module: activeModule.id, message: msg });
-      }
+      streamCleanupRef.current?.();
+      let accText = '';
+      let srcsRef: SearchSource[] = [];
+      let completed = false;
+      streamCleanupRef.current = streamSearch(rawValue, runTier, depth, {
+        onSources: (srcs) => {
+          srcsRef = srcs;
+          setSearchSources(srcs);
+        },
+        onChunk: (delta) => {
+          accText += delta;
+          setResultText(accText);
+        },
+        onDone: () => {
+          if (completed) return;
+          completed = true;
+          streamCleanupRef.current = null;
+          const finalAns = accText || 'No results returned.';
+          setResultText(finalAns);
+          pushHistory({
+            prompt: rawValue,
+            mode: 'search',
+            tier: runTier,
+            moduleLabel: activeModule.label,
+            answer: finalAns,
+            sources: srcsRef,
+          });
+          netraEventBridge.emit({
+            type: 'AI_SUCCESS',
+            module: activeModule.id,
+            message: `Search complete · ${srcsRef.length} sources cited (${runTier})`,
+          });
+          setPrompt('');
+          window.setTimeout(() => {
+            netraEventBridge.emit({ type: 'AI_IDLE', message: 'Standing by' });
+          }, 2800);
+        },
+        onError: (err) => {
+          streamCleanupRef.current = null;
+          const msg = err.message || 'Search failed';
+          setNotice(msg);
+          netraEventBridge.emit({ type: 'AI_ERROR', module: activeModule.id, message: msg });
+        },
+      });
       return;
     }
 

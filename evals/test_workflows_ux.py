@@ -65,6 +65,25 @@ def main() -> None:
             )
         )
 
+    with _patch("core.search_engine.DDGS") as mock_ddgs, _patch(
+        "core.search_engine.generate_stream", return_value=iter(["NETRA ", "streams fast [1]."])
+    ):
+        mock_ddgs.return_value.text.return_value = [
+            {"title": "NETRA Docs", "href": "https://example.com/netra", "body": "Modular AI orchestrator."}
+        ]
+        r_stream = client.post("/search/stream", json={"query": "what is NETRA", "tier": "fast"})
+        stext = r_stream.text
+        results.append(
+            (
+                "POST /search/stream emits SSE sources, chunks, and done",
+                r_stream.status_code == 200
+                and "event: sources" in stext
+                and "event: chunk" in stext
+                and "streams fast [1]." in stext
+                and "event: done" in stext,
+            )
+        )
+
     with _patch("api.main.ask", return_value="Simplified explanation."):
         r_ref = client.post("/output/refine", json={"text": "Complex text", "action": "simplify", "tier": "fast"})
         results.append(

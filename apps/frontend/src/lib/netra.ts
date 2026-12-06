@@ -343,3 +343,69 @@ export function streamJob(
   })();
   return () => controller.abort();
 }
+
+export function streamSearch(
+  query: string,
+  tier = 'balanced',
+  depth = 'balanced',
+  handlers: {
+    onSources?: (sources: SearchSource[]) => void;
+    onChunk?: (delta: string) => void;
+    onDone?: () => void;
+    onError?: (err: Error) => void;
+  }
+): () => void {
+  const controller = new AbortController();
+  const key = getStoredApiKey();
+  (async () => {
+    try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (key) headers['X-API-Key'] = key;
+      const res = await fetch(`${BASE_URL}/search/stream`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ query, tier, depth, max_results: 5 }),
+        signal: controller.signal,
+      });
+      if (!res.ok || !res.body) {
+        throw new Error(`Stream error: HTTP ${res.status}`);
+      }
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const chunks = buffer.split('\n\n');
+        buffer = chunks.pop() || '';
+        for (const chunk of chunks) {
+          let eventType = 'message';
+          let dataLine = '';
+          for (const line of chunk.split('\n')) {
+            if (line.startsWith('event:')) eventType = line.slice(6).trim();
+            if (line.startsWith('data:')) dataLine += line.slice(5).trim();
+          }
+          if (!dataLine) continue;
+          const parsed = JSON.parse(dataLine) as { data?: unknown };
+          if (eventType === 'sources') {
+            handlers.onSources?.((parsed.data as SearchSource[]) ?? []);
+          } else if (eventType === 'chunk') {
+            if (typeof parsed.data === 'string' && parsed.data.length > 0) {
+              handlers.onChunk?.(parsed.data);
+            }
+          } else if (eventType === 'done') {
+            handlers.onDone?.();
+            return;
+          }
+        }
+      }
+      handlers.onDone?.();
+    } catch (err) {
+      if (!controller.signal.aborted) {
+        handlers.onError?.(err instanceof Error ? err : new Error(String(err)));
+      }
+    }
+  })();
+  return () => controller.abort();
+}

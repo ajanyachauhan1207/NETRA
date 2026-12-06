@@ -1,11 +1,12 @@
-"""AI Search Engine combining live web search, Wikipedia fallback, shared memory, and Gemini synthesis."""
+"""AI Search Engine combining fast parallel retrieval and streaming Gemini synthesis."""
 
+from concurrent.futures import ThreadPoolExecutor
 import re
 
 import httpx
 from ddgs import DDGS
 
-from core.llm import ask
+from core.llm import ask, generate_stream
 from core.memory import search as memory_search
 
 _DEPTH_INSTRUCTIONS = {
@@ -24,8 +25,24 @@ _DEPTH_INSTRUCTIONS = {
 }
 
 
-def _wikipedia_fallback(query: str, limit: int = 4) -> list[dict]:
-    """Fetch search snippets from Wikipedia API if DDGS returns empty."""
+def _ddgs_search(query: str, limit: int) -> list[dict]:
+    try:
+        rows = list(DDGS(timeout=3.5).text(query, max_results=limit))
+        return [
+            {
+                "title": str(r.get("title") or "Web result"),
+                "url": str(r.get("href") or ""),
+                "snippet": str(r.get("body") or "")[:240],
+                "source": "web",
+            }
+            for r in rows
+        ]
+    except Exception:
+        return []
+
+
+def _wikipedia_fallback(query: str, limit: int = 3) -> list[dict]:
+    """Fast Wikipedia Search API fallback."""
     try:
         r = httpx.get(
             "https://en.wikipedia.org/w/api.php",
@@ -37,14 +54,14 @@ def _wikipedia_fallback(query: str, limit: int = 4) -> list[dict]:
                 "srlimit": limit,
             },
             headers={"User-Agent": "NETRA-Search/0.1"},
-            timeout=8,
+            timeout=3.5,
         )
         r.raise_for_status()
         items = r.json().get("query", {}).get("search", [])
         out = []
         for item in items:
             title = str(item.get("title") or "")
-            snippet = re.sub(r"<[^>]+>", "", str(item.get("snippet") or "")).strip()
+            snippet = re.sub(r"<[^>]+>", "", str(item.get("snippet") or "")).strip()[:240]
             url = f"https://en.wikipedia.org/wiki/{title.replace(' ', '_')}" if title else ""
             if title:
                 out.append(
@@ -60,9 +77,70 @@ def _wikipedia_fallback(query: str, limit: int = 4) -> list[dict]:
         return []
 
 
+def _gather_sources(query: str, max_results: int) -> list[dict]:
+    """Run web search and local memory lookup in parallel with tight timeouts."""
+    n = max(1, min(int(max_results), 8))
+    web_sources: list[dict] = []
+    mem_sources: list[dict] = []
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        f_web = pool.submit(_ddgs_search, query, n)
+        f_mem = pool.submit(memory_search, query, 2)
+        try:
+            web_sources = f_web.result(timeout=4.0)
+        except Exception:
+            web_sources = []
+        try:
+            mem_hits = f_mem.result(timeout=1.5)
+            mem_sources = [
+                {
+                    "title": f"Memory ({h.get('kind', 'chunk')})",
+                    "url": "",
+                    "snippet": str(h.get("text") or "")[:240],
+                    "source": "memory",
+                }
+                for h in mem_hits
+            ]
+        except Exception:
+            mem_sources = []
+
+    if not web_sources:
+        web_sources = _wikipedia_fallback(query, limit=min(3, n))
+
+    return [*web_sources, *mem_sources]
+
+
+def _build_prompt(query: str, sources: list[dict], depth: str) -> str:
+    depth_key = depth if depth in _DEPTH_INSTRUCTIONS else "balanced"
+    depth_guide = _DEPTH_INSTRUCTIONS[depth_key]
+
+    if sources:
+        context_lines = [
+            f"[{idx}] {src['title']}: {src['snippet']}"
+            for idx, src in enumerate(sources[:6], 1)
+        ]
+        context = "\n".join(context_lines)
+        return (
+            "You are NETRA Search Engine. Deliver an accurate, well-structured answer.\n"
+            f"{depth_guide}\n"
+            "Cite actual provided sources inline as [1], [2]. Never invent citations or filler.\n\n"
+            f"Query: {query}\n\n"
+            f"Search Results:\n{context}\n\n"
+            "Answer:"
+        )
+
+    return (
+        "You are NETRA, an intelligent AI assistant and search engine.\n"
+        f"{depth_guide}\n"
+        "Answer directly and concisely using clean Markdown without fabricating citations.\n\n"
+        f"Query: {query}\n\n"
+        "Answer:"
+    )
+
+
 def run_search(
     query: str,
-    max_results: int = 6,
+    max_results: int = 5,
     tier: str = "balanced",
     depth: str = "balanced",
 ) -> dict:
@@ -71,68 +149,10 @@ def run_search(
     if not q:
         return {"query": q, "answer": "", "sources": [], "tier": tier, "depth": depth}
 
-    n = max(1, min(int(max_results), 10))
-    depth_key = depth if depth in _DEPTH_INSTRUCTIONS else "balanced"
-    depth_guide = _DEPTH_INSTRUCTIONS[depth_key]
-    sources: list[dict] = []
-
-    try:
-        rows = list(DDGS().text(q, max_results=n))
-        for r in rows:
-            sources.append(
-                {
-                    "title": str(r.get("title") or "Web result"),
-                    "url": str(r.get("href") or ""),
-                    "snippet": str(r.get("body") or ""),
-                    "source": "web",
-                }
-            )
-    except Exception:
-        pass
-
-    if not sources:
-        sources.extend(_wikipedia_fallback(q, limit=min(4, n)))
-
-    try:
-        mem_hits = memory_search(q, k=3)
-        for h in mem_hits:
-            sources.append(
-                {
-                    "title": f"Memory ({h.get('kind', 'chunk')})",
-                    "url": "",
-                    "snippet": str(h.get("text") or "")[:300],
-                    "source": "memory",
-                }
-            )
-    except Exception:
-        pass
-
-    if sources:
-        context_lines = []
-        for idx, src in enumerate(sources, 1):
-            loc = f" ({src['url']})" if src["url"] else ""
-            context_lines.append(f"[{idx}] {src['title']}{loc}: {src['snippet']}")
-        context = "\n".join(context_lines)
-        prompt = (
-            "You are NETRA Search Engine. Deliver an accurate, well-structured answer.\n"
-            f"{depth_guide}\n"
-            "Rules: Cite actual provided sources inline as [1], [2]. Never invent citations. "
-            "Distinguish verified facts from assumptions and avoid generic filler.\n\n"
-            f"Query: {q}\n\n"
-            f"Search Results:\n{context}\n\n"
-            "Answer:"
-        )
-    else:
-        prompt = (
-            "You are NETRA, an intelligent AI assistant and search engine.\n"
-            f"{depth_guide}\n"
-            "Live web search returned no external results, so answer directly and accurately "
-            "using clean Markdown structure without fabricating citations.\n\n"
-            f"Query: {q}\n\n"
-            "Answer:"
-        )
-
+    sources = _gather_sources(q, max_results)
+    prompt = _build_prompt(q, sources, depth)
     answer = ask(prompt, tier=tier)
+
     if not answer or answer.startswith("LLM error:"):
         if sources:
             answer = "\n\n".join(
@@ -149,5 +169,35 @@ def run_search(
         "answer": answer.strip(),
         "sources": sources,
         "tier": tier,
-        "depth": depth_key,
+        "depth": depth,
     }
+
+
+def stream_search(
+    query: str,
+    max_results: int = 5,
+    tier: str = "balanced",
+    depth: str = "balanced",
+):
+    """Generator yielding ('sources', list) then ('chunk', str) events for low-latency SSE."""
+    q = query.strip()
+    if not q:
+        yield "sources", []
+        yield "done", ""
+        return
+
+    sources = _gather_sources(q, max_results)
+    yield "sources", sources
+
+    prompt = _build_prompt(q, sources, depth)
+    try:
+        for delta in generate_stream(prompt, tier=tier):
+            yield "chunk", delta
+    except Exception:
+        fallback = (
+            "\n\n".join(f"[{i}] **{s['title']}**: {s['snippet']}" for i, s in enumerate(sources[:4], 1))
+            if sources
+            else "Could not reach Gemini streaming API."
+        )
+        yield "chunk", fallback
+    yield "done", ""
