@@ -1,7 +1,8 @@
-import { Component, type ReactNode, useRef } from 'react';
+import { Component, type ReactNode, useEffect, useRef } from 'react';
 import { Canvas, useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { sharedAnimationEngine } from '../../engine/AnimationEngine';
+import { particleFieldController } from '../../engine/ParticleFieldController';
 import { Cornea } from './Cornea';
 import { EyeLighting } from './EyeLighting';
 import { ImpulseSystem } from './ImpulseSystem';
@@ -69,16 +70,28 @@ export function EyeScene({ onClickEye }: SceneProps) {
     typeof document !== 'undefined' &&
     Boolean(document.createElement('canvas').getContext('webgl2') || document.createElement('canvas').getContext('webgl'));
 
+  // Track cursor, touch, and localized clicks across the entire viewport without blocking HUD
+  useEffect(() => {
+    const onMove = (e: PointerEvent) => {
+      particleFieldController.updateScreenPointer(e.clientX, e.clientY);
+      const nx = (e.clientX / window.innerWidth - 0.5) * 2;
+      const ny = (e.clientY / window.innerHeight - 0.5) * 2;
+      sharedAnimationEngine.targetGaze.x = nx * 0.65;
+      sharedAnimationEngine.targetGaze.y = -ny * 0.55;
+    };
+    const onDown = (e: PointerEvent) => {
+      particleFieldController.emitPulseScreen(e.clientX, e.clientY, 'radial', 1.0);
+    };
+    window.addEventListener('pointermove', onMove, { passive: true });
+    window.addEventListener('pointerdown', onDown, { passive: true });
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerdown', onDown);
+    };
+  }, []);
+
   return (
-    <div
-      className="eye-canvas-container"
-      onPointerMove={(e) => {
-        const nx = (e.clientX / window.innerWidth - 0.5) * 2;
-        const ny = (e.clientY / window.innerHeight - 0.5) * 2;
-        sharedAnimationEngine.targetGaze.x = nx * 0.65;
-        sharedAnimationEngine.targetGaze.y = -ny * 0.55;
-      }}
-    >
+    <div className="eye-canvas-container">
       {canWebGL ? (
         <WebGLErrorBoundary>
           <Canvas

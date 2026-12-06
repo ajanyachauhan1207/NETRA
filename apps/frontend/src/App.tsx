@@ -5,6 +5,7 @@ import { sharedAnimationEngine } from './engine/AnimationEngine';
 import { type NetraAnimState } from './engine/ColorController';
 import { mapEventToState, netraEventBridge, type NetraEvent } from './engine/EventBridge';
 import { IRIS_DESIGNS, stateToDesign, type IrisDesignId } from './engine/IrisController';
+import { particleFieldController } from './engine/ParticleFieldController';
 import { useVoiceAmplitude } from './hooks/useVoiceAmplitude';
 import {
   netraApi,
@@ -99,6 +100,11 @@ export default function App() {
         setAnimState(mapped);
         setIrisDesign(stateToDesign(mapped));
         sharedAnimationEngine.setState(mapped, ev.irisColor);
+        if (mapped === 'success') {
+          particleFieldController.emitPulseWorld(0, 0, 'sync', 1.25);
+        } else if (mapped === 'error') {
+          particleFieldController.emitPulseWorld(0, 0, 'error', 1.0);
+        }
       } else if (ev.type === 'IMPULSE_SURGE') {
         sharedAnimationEngine.triggerWave(ev.intensity ?? 1.0, 1);
       }
@@ -241,6 +247,8 @@ export default function App() {
     sharedAnimationEngine.iris.setDesign(irisDesign, mod.color);
     // Visual signal travels inward from sidebar -> central iris
     sharedAnimationEngine.triggerWave(1.2, -1);
+    particleFieldController.emitPulseWorld(-2.4, 0.0, 'attract', 1.1);
+    particleFieldController.emitPulseWorld(-2.2, 0.0, 'stream', 1.0);
     if (mod.id === 'memory' || mod.id === 'automation' || mod.id === 'system') {
       setInspectorOpen(true);
     }
@@ -306,6 +314,7 @@ export default function App() {
 
     if (runMode === 'search') {
       sharedAnimationEngine.triggerWave(1.3, -1); // Inward impulse from command bar -> pupil
+      particleFieldController.emitPulseWorld(0, -1.75, 'stream', 1.25);
       netraEventBridge.emit({
         type: 'AI_ANALYZING',
         module: activeModule.id,
@@ -344,6 +353,7 @@ export default function App() {
     }
 
     sharedAnimationEngine.triggerWave(1.3, -1); // Inward impulse from command bar -> pupil
+    particleFieldController.emitPulseWorld(0, -1.75, 'stream', 1.25);
     netraEventBridge.emit({
       type: 'AI_PROCESSING',
       module: activeModule.id,
