@@ -1,4 +1,4 @@
-import { Component, type ReactNode, useEffect, useRef } from 'react';
+import { Component, memo, type ReactNode, useEffect, useRef } from 'react';
 import { Canvas, useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { sharedAnimationEngine } from '../../engine/AnimationEngine';
@@ -65,10 +65,23 @@ type SceneProps = {
   onClickEye?: () => void;
 };
 
-export function EyeScene({ onClickEye }: SceneProps) {
-  const canWebGL =
-    typeof document !== 'undefined' &&
-    Boolean(document.createElement('canvas').getContext('webgl2') || document.createElement('canvas').getContext('webgl'));
+function detectWebGL(): boolean {
+  if (typeof document === 'undefined') return false;
+  try {
+    const probe = document.createElement('canvas');
+    const gl = probe.getContext('webgl2') || probe.getContext('webgl');
+    if (!gl) return false;
+    (gl as WebGLRenderingContext).getExtension('WEBGL_lose_context')?.loseContext();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const HAS_WEBGL = detectWebGL();
+
+export const EyeScene = memo(function EyeScene({ onClickEye }: SceneProps) {
+  const canWebGL = HAS_WEBGL;
 
   // Track cursor, touch, and localized clicks across the entire viewport without blocking HUD
   useEffect(() => {
@@ -98,6 +111,11 @@ export function EyeScene({ onClickEye }: SceneProps) {
             dpr={[1, 1.75]}
             camera={{ position: [0, 0, 5.2], fov: 42 }}
             gl={{ antialias: true, alpha: true, powerPreference: 'high-performance' }}
+            onCreated={({ gl }) => {
+              gl.domElement.addEventListener('webglcontextlost', (e) => {
+                e.preventDefault();
+              });
+            }}
           >
             <EyeLighting />
             <EyeRig onClickEye={onClickEye} />
@@ -112,4 +130,4 @@ export function EyeScene({ onClickEye }: SceneProps) {
       )}
     </div>
   );
-}
+});
