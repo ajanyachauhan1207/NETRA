@@ -40,6 +40,7 @@ import { CommandPalette } from './components/CommandPalette';
 import { MemoryPanel } from './components/MemoryPanel';
 import { NeuralField } from './components/NeuralField';
 import { NeuralIris } from './components/NeuralIris';
+import { SandTransition } from './components/SandTransition';
 import { SettingsModal } from './components/SettingsModal';
 import { SystemsPanel } from './components/SystemsPanel';
 import { WorkspacePanel } from './components/WorkspacePanel';
@@ -86,12 +87,33 @@ export default function App() {
   const [auditEntries, setAuditEntries] = useState<AuditEntry[]>([]);
   const [dockPrediction, setDockPrediction] = useState<RouterPrediction | null>(null);
   const [listening, setListening] = useState(false);
+  const [typingPulse, setTypingPulse] = useState(0);
+  const [isTyping, setIsTyping] = useState(false);
+  const [dockFocused, setDockFocused] = useState(false);
+  const typingTimerRef = useRef<number | null>(null);
 
   const streamCleanupRef = useRef<(() => void) | null>(null);
 
   const selected = useMemo(() => agents.find((agent) => agent.id === activeAgent), [activeAgent]);
-  const accent = selected?.color ?? '#65d9d0';
-  const activeName = selectedPlugin ? selectedPlugin.toUpperCase() : selected?.name ?? 'NETRA CORE';
+  const predictedAgent = useMemo(
+    () =>
+      activeAgent === 'core' && dockPrediction?.agent?.agent
+        ? agents.find((a) => a.id === dockPrediction.agent?.agent)
+        : undefined,
+    [activeAgent, dockPrediction]
+  );
+  const effectiveAgent = selected ?? predictedAgent;
+  const accent = effectiveAgent?.color ?? '#65d9d0';
+  const accentGlow = effectiveAgent?.glow ?? '101,217,208';
+  const activeName = selectedPlugin ? selectedPlugin.toUpperCase() : effectiveAgent?.name ?? 'NETRA CORE';
+
+  function handlePromptChange(nextValue: string) {
+    setPrompt(nextValue);
+    setTypingPulse((p) => p + 1);
+    setIsTyping(true);
+    if (typingTimerRef.current) window.clearTimeout(typingTimerRef.current);
+    typingTimerRef.current = window.setTimeout(() => setIsTyping(false), 950);
+  }
 
   function triggerImpulse(agentId: AgentId | 'core' = activeAgent, kind = 'action') {
     const agent = agents.find((item) => item.id === agentId);
@@ -317,13 +339,14 @@ export default function App() {
   return (
     <main
       className="app-shell"
-      style={{ '--accent': accent, '--accent-rgb': selected?.glow ?? '101,217,208' } as React.CSSProperties}
+      style={{ '--accent': accent, '--accent-rgb': accentGlow } as React.CSSProperties}
     >
       <NeuralField
-        accentRgb={selected?.glow ?? '101,217,208'}
+        accentRgb={accentGlow}
         impulseKey={impulse.key}
         running={running}
       />
+      <SandTransition triggerKey={view} accentRgb={accentGlow} />
       <div className="ambient ambient-one" />
       <div className="ambient ambient-two" />
       <div className="grain" />
@@ -469,11 +492,13 @@ export default function App() {
           <div className="hero-grid">
             <NeuralIris
               accentColor={accent}
-              accentRgb={selected?.glow ?? '101,217,208'}
+              accentRgb={accentGlow}
               impulseColor={impulse.color}
               impulseRgb={impulse.glow}
               impulseKind={impulse.kind}
               impulseKey={impulse.key}
+              typingPulse={typingPulse}
+              isTyping={isTyping || dockFocused}
               running={running}
               pluginsCount={plugins.length}
               activeName={activeName}
@@ -585,10 +610,10 @@ export default function App() {
           <motion.div
             key={view}
             className="stage-3d-wrap"
-            initial={{ opacity: 0, rotateX: 9, rotateY: -5, scale: 0.96, y: 20 }}
-            animate={{ opacity: 1, rotateX: 0, rotateY: 0, scale: 1, y: 0 }}
-            exit={{ opacity: 0, rotateX: -8, rotateY: 5, scale: 0.96, y: -16 }}
-            transition={{ duration: 0.34, ease: [0.22, 1, 0.36, 1] }}
+            initial={{ opacity: 0, rotateX: 12, rotateY: -6, scale: 0.94, filter: 'blur(7px)' }}
+            animate={{ opacity: 1, rotateX: 0, rotateY: 0, scale: 1, filter: 'blur(0px)' }}
+            exit={{ opacity: 0, rotateX: -12, rotateY: 6, scale: 1.04, filter: 'blur(7px)' }}
+            transition={{ duration: 0.42, ease: [0.22, 1, 0.36, 1] }}
           >
             {view === 'agents' && (
               <AgentSubdomains
@@ -659,7 +684,7 @@ export default function App() {
           </motion.div>
         </AnimatePresence>
 
-        <section className="command-dock">
+        <section className={`command-dock ${isTyping || dockFocused ? 'is-active' : ''}`}>
           <div className="dock-leading">
             <span className="dock-icon">
               <Command size={16} />
@@ -676,8 +701,10 @@ export default function App() {
           <div className="dock-input">
             <input
               value={prompt}
+              onFocus={() => setDockFocused(true)}
+              onBlur={() => setDockFocused(false)}
               onChange={(e) => {
-                setPrompt(e.target.value);
+                handlePromptChange(e.target.value);
                 triggerImpulse(activeAgent, 'input');
               }}
               onKeyDown={(e) => {

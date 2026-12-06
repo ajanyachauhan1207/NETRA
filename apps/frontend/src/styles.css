@@ -255,3 +255,33 @@
 .hud-pill.muted-pill{border-color:#ffffff1f;background:#ffffff07;color:#9eb0ba}
 .hud-btn{cursor:pointer;background:rgba(var(--accent-rgb),.16);transition:.2s}
 .hud-btn:hover{transform:scale(1.05);background:var(--accent);color:#061013}
+
+
+/* Centered 3D Layout, Larger 3D Eye with Blinking Eyelids & Sand Transition */
+.sand-transition-canvas{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:35}
+.main-stage{margin:0 auto;padding:34px 96px 28px;max-width:1360px}
+.stage-heading{flex-direction:column;align-items:center;text-align:center;gap:14px}
+.stage-heading .eyebrow{justify-content:center}
+.hero-grid{grid-template-columns:1fr;max-width:1060px;margin:0 auto;gap:18px}
+.right-column{grid-template-columns:1fr 1fr;grid-template-rows:none;gap:16px}
+.agent-section,.command-dock,.footer,.alternate-panel{max-width:1060px;margin-left:auto;margin-right:auto}
+.command-dock.is-active{border-color:var(--accent);box-shadow:0 0 42px rgba(var(--accent-rgb),.22),0 18px 60px #0008;transform:translateY(-2px)}
+
+/* Bigger, Deeper 3D Eye + Corneal Dome + Eyelid Blink */
+.iris-panel-hero{min-height:510px}
+.iris-stage-lg{height:400px}
+.iris-eye.iris-eye-lg{width:336px;height:336px;overflow:hidden;box-shadow:0 0 85px rgba(var(--accent-rgb),.28),inset 0 0 38px #000}
+.iris-pupil.iris-pupil-lg{width:96px;height:96px;transition:transform .14s ease-out}
+.iris-dome-gloss{position:absolute;inset:0;border-radius:50%;pointer-events:none;z-index:3;background:radial-gradient(circle at 30% 24%,rgba(255,255,255,.24),rgba(255,255,255,.04) 24%,transparent 48%),radial-gradient(circle at 50% 50%,transparent 58%,rgba(0,0,0,.68) 100%);box-shadow:inset 0 0 26px rgba(0,0,0,.78)}
+
+.eyelid{position:absolute;left:-6%;width:112%;height:56%;background:linear-gradient(180deg,#080c12,#0e151f);z-index:6;pointer-events:none;transition:transform .16s cubic-bezier(.4,0,.2,1);border-color:rgba(var(--accent-rgb),.28)}
+.eyelid-top{top:-2%;border-bottom:2px solid rgba(var(--accent-rgb),.32);border-radius:0 0 50% 50%;transform:translateY(-102%)}
+.eyelid-bottom{bottom:-2%;border-top:2px solid rgba(var(--accent-rgb),.24);border-radius:50% 50% 0 0;transform:translateY(102%)}
+.is-blinking .eyelid-top{transform:translateY(-4%)}
+.is-blinking .eyelid-bottom{transform:translateY(4%)}
+
+.iris-stage-lg .orbit-a{width:370px;height:370px}
+.iris-stage-lg .orbit-b{width:430px;height:430px}
+.iris-stage-lg .orbit-c{width:495px;height:495px}
+
+@media(max-width:960px){.main-stage{padding:26px 20px 90px}.right-column{grid-template-columns:1fr}.iris-stage-lg{height:320px}.iris-eye.iris-eye-lg{width:256px;height:256px}.iris-pupil.iris-pupil-lg{width:76px;height:76px}}
