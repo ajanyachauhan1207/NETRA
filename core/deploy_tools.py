@@ -150,15 +150,16 @@ def read_run_logs(limit: int = 20) -> str:
     return json.dumps({"count": len(entries), "runs_with_errors": errors, "entries": entries})
 
 
-def check_health(url: str = "http://127.0.0.1:8000/health") -> str:
+def check_health(url: str = "") -> str:
     """Check a local service health endpoint (localhost / 127.0.0.1 only)."""
-    p = urlparse(url)
+    target = url or "http://127.0.0.1:8000/health"
+    p = urlparse(target)
     if p.scheme not in ("http", "https") or p.hostname not in ("127.0.0.1", "localhost"):
         return "Error: health checks are restricted to localhost / 127.0.0.1"
     try:
-        r = httpx.get(url, timeout=5)
+        r = httpx.get(target, timeout=5)
         return json.dumps(
-            {"url": url, "status_code": r.status_code, "body": r.text[:500]}
+            {"url": target, "status_code": r.status_code, "body": r.text[:500]}
         )
     except Exception as e:
         return f"Health check failed: {e}"

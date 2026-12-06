@@ -22,9 +22,9 @@ class DeployAgent(BaseAgent):
         "prepare_ci_workflow, read_run_logs, check_health, and list_files as needed. "
         "Never print or copy real secret values. Always include a pre-deploy "
         "checklist, verification steps, and concrete rollback instructions. "
-        "Never write example URLs, ports, or status codes unless they appeared "
-        "verbatim in tool output. Note that live production changes require "
-        "explicit human approval."
+        "Never write example or placeholder URLs (no http://...), ports, status "
+        "codes, or file paths unless they appeared verbatim in tool output. "
+        "Note that live production changes require explicit human approval."
     )
 
 
