@@ -1,22 +1,39 @@
 {
-  "raw_count": 147,
-  "cleaned_count": 123,
-  "train_count": 86,
-  "val_count": 18,
-  "test_count": 19,
+  "raw_count": 211,
+  "cleaned_count": 187,
+  "duplicates_removed": 24,
+  "invalid_removed": 0,
+  "train_count": 112,
+  "val_count": 28,
+  "test_count": 47,
   "agent_distribution": {
-    "research": 17,
-    "code": 23,
-    "data": 21,
-    "ml": 15,
-    "vision": 16,
-    "deploy": 14,
-    "security": 17
+    "research": 27,
+    "code": 32,
+    "data": 30,
+    "ml": 22,
+    "vision": 25,
+    "deploy": 26,
+    "security": 25
+  },
+  "tier_distribution": {
+    "fast": 25,
+    "balanced": 118,
+    "pro": 44
+  },
+  "complexity_distribution": {
+    "low": 22,
+    "high": 50,
+    "medium": 115
   },
   "sources": {
     "seed": 84,
     "workflow_seed": 16,
+    "curated_human": 64,
     "runs_log": 23
+  },
+  "provenance": {
+    "human_labeled": 164,
+    "real_observed": 23
   },
   "leakage_free": true
 }

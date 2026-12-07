@@ -1,0 +1,64 @@
+{"task": "write a multi-stage Dockerfile for a FastAPI app with non-root user", "agent": "deploy", "agents": ["deploy"], "tier": "balanced", "complexity": "medium", "needs_search": 0, "needs_memory": 0}
+{"task": "configure docker-compose.yml with postgres healthcheck and volume mounts", "agent": "deploy", "agents": ["deploy"], "tier": "balanced", "complexity": "medium", "needs_search": 0, "needs_memory": 0}
+{"task": "inspect container exit code 137 OOMKilled in docker logs", "agent": "deploy", "agents": ["deploy"], "tier": "balanced", "complexity": "medium", "needs_search": 0, "needs_memory": 1}
+{"task": "set up systemd service unit file and restart policy for uvicorn", "agent": "deploy", "agents": ["deploy"], "tier": "balanced", "complexity": "medium", "needs_search": 0, "needs_memory": 0}
+{"task": "create nginx reverse proxy config with SSE buffering disabled", "agent": "deploy", "agents": ["deploy"], "tier": "balanced", "complexity": "medium", "needs_search": 0, "needs_memory": 0}
+{"task": "verify readiness and liveness probe endpoints for kubernetes deployment", "agent": "deploy", "agents": ["deploy"], "tier": "balanced", "complexity": "medium", "needs_search": 0, "needs_memory": 0}
+{"task": "prepare blue-green deployment checklist and zero-downtime rollback plan", "agent": "deploy", "agents": ["deploy"], "tier": "pro", "complexity": "high", "needs_search": 0, "needs_memory": 0}
+{"task": "build .dockerignore to exclude venv, git history, and local cache", "agent": "deploy", "agents": ["deploy"], "tier": "fast", "complexity": "low", "needs_search": 0, "needs_memory": 0}
+{"task": "check uvicorn worker count and port binding in production startup script", "agent": "deploy", "agents": ["deploy"], "tier": "fast", "complexity": "low", "needs_search": 0, "needs_memory": 0}
+{"task": "troubleshoot failed container startup due to missing environment variables", "agent": "deploy", "agents": ["deploy"], "tier": "balanced", "complexity": "medium", "needs_search": 0, "needs_memory": 1}
+{"task": "create release tag workflow in GitHub Actions with artifact upload", "agent": "deploy", "agents": ["deploy"], "tier": "balanced", "complexity": "medium", "needs_search": 0, "needs_memory": 0}
+{"task": "audit docker container memory limits and restart backoff settings", "agent": "deploy", "agents": ["deploy"], "tier": "balanced", "complexity": "medium", "needs_search": 0, "needs_memory": 0}
+{"task": "what is the capital of France?", "agent": "research", "agents": ["research"], "tier": "fast", "complexity": "low", "needs_search": 0, "needs_memory": 0}
+{"task": "what is photosynthesis and why do plants need chlorophyll?", "agent": "research", "agents": ["research"], "tier": "fast", "complexity": "low", "needs_search": 0, "needs_memory": 0}
+{"task": "explain Newton's three laws of motion in simple terms", "agent": "research", "agents": ["research"], "tier": "fast", "complexity": "low", "needs_search": 0, "needs_memory": 0}
+{"task": "who wrote the paper Attention Is All You Need?", "agent": "research", "agents": ["research"], "tier": "fast", "complexity": "low", "needs_search": 1, "needs_memory": 0}
+{"task": "compare LoRA and QLoRA fine-tuning tradeoffs for small GPUs", "agent": "research", "agents": ["research"], "tier": "pro", "complexity": "high", "needs_search": 1, "needs_memory": 0}
+{"task": "look up recent benchmarks on speculative decoding throughput", "agent": "research", "agents": ["research"], "tier": "balanced", "complexity": "medium", "needs_search": 1, "needs_memory": 0}
+{"task": "find documentation on PyTorch LayerNorm vs RMSNorm", "agent": "research", "agents": ["research"], "tier": "balanced", "complexity": "medium", "needs_search": 1, "needs_memory": 0}
+{"task": "summarize the key differences between HTTP/2 and HTTP/3", "agent": "research", "agents": ["research"], "tier": "fast", "complexity": "low", "needs_search": 1, "needs_memory": 0}
+{"task": "write a python decorator to retry failed network calls with jitter", "agent": "code", "agents": ["code"], "tier": "balanced", "complexity": "medium", "needs_search": 0, "needs_memory": 0}
+{"task": "implement an async FastAPI middleware for request timing headers", "agent": "code", "agents": ["code"], "tier": "pro", "complexity": "high", "needs_search": 0, "needs_memory": 0}
+{"task": "debug why the recursive tree traversal throws RecursionError in python", "agent": "code", "agents": ["code"], "tier": "balanced", "complexity": "medium", "needs_search": 0, "needs_memory": 0}
+{"task": "write unit tests for the LRU cache eviction logic using pytest", "agent": "code", "agents": ["code"], "tier": "balanced", "complexity": "medium", "needs_search": 0, "needs_memory": 0}
+{"task": "refactor the CSV parser module to stream rows without high memory", "agent": "code", "agents": ["code"], "tier": "pro", "complexity": "high", "needs_search": 0, "needs_memory": 0}
+{"task": "write a python one-liner to flatten a nested dictionary", "agent": "code", "agents": ["code"], "tier": "fast", "complexity": "low", "needs_search": 0, "needs_memory": 0}
+{"task": "fix the race condition in the SQLite connection helper", "agent": "code", "agents": ["code"], "tier": "pro", "complexity": "high", "needs_search": 0, "needs_memory": 1}
+{"task": "implement a token bucket rate limiter class in python", "agent": "code", "agents": ["code"], "tier": "balanced", "complexity": "medium", "needs_search": 0, "needs_memory": 0}
+{"task": "profile orders.csv for null percentages, skew, and date range gaps", "agent": "data", "agents": ["data"], "tier": "balanced", "complexity": "medium", "needs_search": 0, "needs_memory": 0}
+{"task": "clean messy_leads.csv by normalizing phone numbers and dropping duplicates", "agent": "data", "agents": ["data"], "tier": "balanced", "complexity": "medium", "needs_search": 0, "needs_memory": 0}
+{"task": "detect IQR outliers and constant columns in telemetry_export.csv", "agent": "data", "agents": ["data"], "tier": "balanced", "complexity": "medium", "needs_search": 0, "needs_memory": 0}
+{"task": "compute Pearson and Spearman correlations across numeric features in iris.csv", "agent": "data", "agents": ["data"], "tier": "balanced", "complexity": "medium", "needs_search": 0, "needs_memory": 0}
+{"task": "summarize group-by revenue aggregations by region from sales_q3.csv", "agent": "data", "agents": ["data"], "tier": "fast", "complexity": "low", "needs_search": 0, "needs_memory": 0}
+{"task": "impute missing median income values and flag high-cardinality categoricals", "agent": "data", "agents": ["data"], "tier": "balanced", "complexity": "medium", "needs_search": 0, "needs_memory": 0}
+{"task": "check schema drift between train_jan.csv and train_feb.csv", "agent": "data", "agents": ["data"], "tier": "pro", "complexity": "high", "needs_search": 0, "needs_memory": 0}
+{"task": "train an XGBoost classifier on fraud.csv and report PR-AUC", "agent": "ml", "agents": ["ml"], "tier": "pro", "complexity": "high", "needs_search": 0, "needs_memory": 0}
+{"task": "compare LightGBM, RandomForest, and LogisticRegression on churn.csv", "agent": "ml", "agents": ["ml"], "tier": "pro", "complexity": "high", "needs_search": 0, "needs_memory": 0}
+{"task": "run 5-fold stratified cross-validation and export feature importances", "agent": "ml", "agents": ["ml"], "tier": "balanced", "complexity": "medium", "needs_search": 0, "needs_memory": 0}
+{"task": "tune decision threshold to maximize F1 score on imbalanced credit data", "agent": "ml", "agents": ["ml"], "tier": "pro", "complexity": "high", "needs_search": 0, "needs_memory": 0}
+{"task": "fit a Ridge regression baseline and plot residual errors", "agent": "ml", "agents": ["ml"], "tier": "balanced", "complexity": "medium", "needs_search": 0, "needs_memory": 0}
+{"task": "compute calibration curve and Brier score for the saved classifier", "agent": "ml", "agents": ["ml"], "tier": "balanced", "complexity": "medium", "needs_search": 0, "needs_memory": 0}
+{"task": "train a k-means clustering model on customer segments and report silhouette score", "agent": "ml", "agents": ["ml"], "tier": "balanced", "complexity": "medium", "needs_search": 0, "needs_memory": 0}
+{"task": "extract line items and total amount from scanned_receipt.png", "agent": "vision", "agents": ["vision"], "tier": "balanced", "complexity": "medium", "needs_search": 0, "needs_memory": 0}
+{"task": "read the confusion matrix numbers from eval_plot.png", "agent": "vision", "agents": ["vision"], "tier": "balanced", "complexity": "medium", "needs_search": 0, "needs_memory": 0}
+{"task": "run OCR on passport_scan.jpg and extract structured fields", "agent": "vision", "agents": ["vision"], "tier": "balanced", "complexity": "medium", "needs_search": 0, "needs_memory": 0}
+{"task": "describe the UI layout issues visible in mobile_bug.png", "agent": "vision", "agents": ["vision"], "tier": "balanced", "complexity": "medium", "needs_search": 0, "needs_memory": 0}
+{"task": "transcribe the handwritten whiteboard notes in meeting_photo.jpg", "agent": "vision", "agents": ["vision"], "tier": "pro", "complexity": "high", "needs_search": 0, "needs_memory": 0}
+{"task": "check image resolution and color channels of banner_hero.webp", "agent": "vision", "agents": ["vision"], "tier": "fast", "complexity": "low", "needs_search": 0, "needs_memory": 0}
+{"task": "extract tables from financial_statement_scan.pdf into JSON", "agent": "vision", "agents": ["vision"], "tier": "pro", "complexity": "high", "needs_search": 0, "needs_memory": 0}
+{"task": "scan the repository for hardcoded JWT secrets and private keys", "agent": "security", "agents": ["security"], "tier": "balanced", "complexity": "medium", "needs_search": 0, "needs_memory": 0}
+{"task": "audit FastAPI endpoints for missing authentication dependencies", "agent": "security", "agents": ["security"], "tier": "pro", "complexity": "high", "needs_search": 0, "needs_memory": 0}
+{"task": "check python files for unsafe subprocess shell=True and eval calls", "agent": "security", "agents": ["security"], "tier": "balanced", "complexity": "medium", "needs_search": 0, "needs_memory": 0}
+{"task": "verify CORS allow_origins configuration and cookie flags", "agent": "security", "agents": ["security"], "tier": "balanced", "complexity": "medium", "needs_search": 0, "needs_memory": 0}
+{"task": "detect path traversal risks in file download handlers", "agent": "security", "agents": ["security"], "tier": "pro", "complexity": "high", "needs_search": 0, "needs_memory": 0}
+{"task": "check if .env or credentials.json are tracked in git status", "agent": "security", "agents": ["security"], "tier": "fast", "complexity": "low", "needs_search": 0, "needs_memory": 0}
+{"task": "audit third-party dependencies for known CVEs before release", "agent": "security", "agents": ["security"], "tier": "pro", "complexity": "high", "needs_search": 1, "needs_memory": 0}
+{"task": "inspect sales.csv for outliers, train a forecasting model, and write a Dockerfile", "agent": "data", "agents": ["data", "ml", "deploy"], "tier": "pro", "complexity": "high", "needs_search": 0, "needs_memory": 0}
+{"task": "research OAuth2 PKCE best practices, implement python verification, and audit security", "agent": "research", "agents": ["research", "code", "security"], "tier": "pro", "complexity": "high", "needs_search": 1, "needs_memory": 0}
+{"task": "extract metrics from chart_q1.png, clean dataset.csv, and train regression model", "agent": "vision", "agents": ["vision", "data", "ml"], "tier": "pro", "complexity": "high", "needs_search": 0, "needs_memory": 0}
+{"task": "write the python webhook handler, scan for HMAC bugs, and containerize with Docker", "agent": "code", "agents": ["code", "security", "deploy"], "tier": "pro", "complexity": "high", "needs_search": 0, "needs_memory": 0}
+{"task": "clean users.csv, build churn classifier, and deploy health check endpoint", "agent": "data", "agents": ["data", "ml", "deploy"], "tier": "pro", "complexity": "high", "needs_search": 0, "needs_memory": 0}
+{"task": "extract stack trace from crash.png and debug the failing python parser", "agent": "vision", "agents": ["vision", "code"], "tier": "pro", "complexity": "high", "needs_search": 0, "needs_memory": 0}
+{"task": "audit python API for SQL injection and generate deployment rollback checklist", "agent": "security", "agents": ["security", "deploy"], "tier": "pro", "complexity": "high", "needs_search": 0, "needs_memory": 0}
+{"task": "research FastAPI SSE streaming patterns and implement an async endpoint", "agent": "research", "agents": ["research", "code"], "tier": "pro", "complexity": "high", "needs_search": 1, "needs_memory": 0}

@@ -1,4 +1,4 @@
-"""Phase 2 Dataset Pipeline: ingestion, secret/PII redaction, feature extraction, and leakage-free splits."""
+"""NIC 2.0 Phase 1 Dataset Pipeline: provenance separation, redaction, quality audit & leakage-free splits."""
 
 from collections import Counter
 import hashlib
@@ -22,6 +22,7 @@ from core.sec_tools import SECRET_PATTERNS
 
 _EMAIL_RE = re.compile(r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}")
 _IPV4_RE = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
+DEFAULT_CURATED_PATH = Path("datasets") / "curated" / "human_labeled_expansion.jsonl"
 
 
 def redact_text(text: str) -> str:
@@ -56,6 +57,7 @@ def extract_structured_features(task: str) -> dict[str, float]:
 def _collect_raw_records(
     runs_path: Path = Path("logs") / "runs.jsonl",
     outcomes_path: Path = Path("logs") / "routing_outcomes.jsonl",
+    curated_path: Path | None = DEFAULT_CURATED_PATH,
 ) -> list[dict[str, Any]]:
     records: list[dict[str, Any]] = []
 
@@ -72,6 +74,7 @@ def _collect_raw_records(
             "complexity": _target_complexity(text, agents),
             "sensitive": _is_sensitive(text, agents),
             "source": "seed",
+            "provenance": "human_labeled",
             "latency_ms": None,
             "tokens": None,
             "status": "completed",
@@ -89,10 +92,40 @@ def _collect_raw_records(
             "complexity": _target_complexity(text, agents),
             "sensitive": _is_sensitive(text, agents),
             "source": "workflow_seed",
+            "provenance": "human_labeled",
             "latency_ms": None,
             "tokens": None,
             "status": "completed",
         })
+
+    if curated_path is not None and curated_path.is_file():
+        for line in curated_path.read_text(encoding="utf-8", errors="ignore").splitlines():
+            if not line.strip():
+                continue
+            try:
+                rec = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            agent = rec.get("agent")
+            task = redact_text(str(rec.get("task") or ""))
+            agents = [a for a in (rec.get("agents") or [agent]) if a in _VALID_AGENTS]
+            if agent in _VALID_AGENTS and len(task) >= 6 and agents:
+                records.append({
+                    "task": task,
+                    "agent": agent,
+                    "agents": agents,
+                    "intent": rec.get("intent") or _target_intent(task, agents),
+                    "tier": rec.get("tier") or _target_tier(task, agents),
+                    "needs_search": int(rec.get("needs_search", _target_search(task, agents))),
+                    "needs_memory": int(rec.get("needs_memory", _target_memory(task, agents))),
+                    "complexity": rec.get("complexity") or _target_complexity(task, agents),
+                    "sensitive": int(rec.get("sensitive", _is_sensitive(task, agents))),
+                    "source": "curated_human",
+                    "provenance": "human_labeled",
+                    "latency_ms": None,
+                    "tokens": None,
+                    "status": "completed",
+                })
 
     if runs_path.is_file():
         for line in runs_path.read_text(encoding="utf-8", errors="ignore").splitlines():
@@ -121,6 +154,7 @@ def _collect_raw_records(
                     "complexity": _target_complexity(task, agents),
                     "sensitive": _is_sensitive(task, agents),
                     "source": "runs_log",
+                    "provenance": "real_observed",
                     "latency_ms": round(float(rec.get("seconds") or 0.0) * 1000.0, 2) if rec.get("seconds") else None,
                     "tokens": int(rec.get("tokens") or 0) if rec.get("tokens") else None,
                     "status": "completed",
@@ -154,6 +188,7 @@ def _collect_raw_records(
                     "complexity": _target_complexity(task, agents),
                     "sensitive": _is_sensitive(task, agents),
                     "source": "routing_outcome",
+                    "provenance": "real_observed",
                     "latency_ms": rec.get("total_latency_ms"),
                     "tokens": rec.get("tokens"),
                     "status": "completed",
@@ -173,38 +208,54 @@ def build_dataset(
     datasets_dir: Path = Path("datasets"),
     runs_path: Path = Path("logs") / "runs.jsonl",
     outcomes_path: Path = Path("logs") / "routing_outcomes.jsonl",
+    curated_path: Path | None = DEFAULT_CURATED_PATH,
     seed: int = 42,
 ) -> dict[str, Any]:
-    """Ingest, redact, deduplicate, extract features, and create leakage-free train/val/test splits."""
+    """Ingest, redact, separate provenance, deduplicate, and build leakage-free splits + quality report."""
     from sklearn.model_selection import train_test_split
 
-    raw_rows = _collect_raw_records(runs_path=runs_path, outcomes_path=outcomes_path)
+    raw_rows = _collect_raw_records(
+        runs_path=runs_path,
+        outcomes_path=outcomes_path,
+        curated_path=curated_path,
+    )
     _write_jsonl(datasets_dir / "raw" / "netra_raw.jsonl", raw_rows)
 
     seen: set[str] = set()
     cleaned: list[dict[str, Any]] = []
+    dup_count = 0
+    invalid_count = 0
     for row in raw_rows:
         t = row["task"]
         if len(t) < 6 or row["agent"] not in _VALID_AGENTS:
+            invalid_count += 1
             continue
         norm = t.lower()
         if norm in seen:
+            dup_count += 1
             continue
         seen.add(norm)
         row["task_hash"] = hashlib.sha256(norm.encode("utf-8")).hexdigest()[:16]
         row["features"] = extract_structured_features(t)
         cleaned.append(row)
 
+    # Separate outputs by provenance so real observed data is never conflated with human-labeled data
+    prov_dir = datasets_dir / "processed" / "by_provenance"
+    for prov in ("real_observed", "human_labeled", "synthetic_dev", "public_benchmark"):
+        _write_jsonl(prov_dir / f"{prov}.jsonl", [r for r in cleaned if r.get("provenance") == prov])
+
     labels = [r["agent"] for r in cleaned]
+    # Use a larger held-out test+val allocation (40% -> 15% val, 25% test) when >= 150 cleaned rows
+    temp_frac = 0.40 if len(cleaned) >= 150 else 0.30
     train_rows, temp_rows = train_test_split(
-        cleaned, test_size=0.30, random_state=seed, stratify=labels
+        cleaned, test_size=temp_frac, random_state=seed, stratify=labels
     )
     temp_labels = [r["agent"] for r in temp_rows]
-    # Stratified val/test split when every class has >= 2 items in temp_rows
     can_strat_temp = all(c >= 2 for c in Counter(temp_labels).values())
+    test_in_temp = 0.625 if len(cleaned) >= 150 else 0.50
     val_rows, test_rows = train_test_split(
         temp_rows,
-        test_size=0.50,
+        test_size=test_in_temp,
         random_state=seed,
         stratify=temp_labels if can_strat_temp else None,
     )
@@ -213,19 +264,41 @@ def build_dataset(
     _write_jsonl(datasets_dir / "processed" / "val.jsonl", val_rows)
     _write_jsonl(datasets_dir / "processed" / "test.jsonl", test_rows)
 
+    agent_counts = dict(Counter(labels))
+    tier_counts = dict(Counter(r["tier"] for r in cleaned))
+    comp_counts = dict(Counter(r["complexity"] for r in cleaned))
+    leakage_free = len({r["task_hash"] for r in train_rows} & {r["task_hash"] for r in val_rows + test_rows}) == 0
+
     manifest = {
         "raw_count": len(raw_rows),
         "cleaned_count": len(cleaned),
+        "duplicates_removed": dup_count,
+        "invalid_removed": invalid_count,
         "train_count": len(train_rows),
         "val_count": len(val_rows),
         "test_count": len(test_rows),
-        "agent_distribution": dict(Counter(labels)),
+        "agent_distribution": agent_counts,
+        "tier_distribution": tier_counts,
+        "complexity_distribution": comp_counts,
         "sources": dict(Counter(r["source"] for r in cleaned)),
-        "leakage_free": len(
-            {r["task_hash"] for r in train_rows} & {r["task_hash"] for r in val_rows + test_rows}
-        ) == 0,
+        "provenance": dict(Counter(r["provenance"] for r in cleaned)),
+        "leakage_free": leakage_free,
     }
+
+    max_ag, min_ag = max(agent_counts.values()), min(agent_counts.values())
+    quality_report = {
+        **manifest,
+        "agent_imbalance_ratio": round(max_ag / max(1, min_ag), 2),
+        "multi_agent_count": sum(1 for r in cleaned if len(r.get("agents") or []) > 1),
+        "missing_latency_count": sum(1 for r in cleaned if r.get("latency_ms") is None),
+        "missing_tokens_count": sum(1 for r in cleaned if r.get("tokens") is None),
+        "missing_features_count": sum(1 for r in cleaned if not r.get("features")),
+        "test_agent_distribution": dict(Counter(r["agent"] for r in test_rows)),
+        "test_provenance_distribution": dict(Counter(r["provenance"] for r in test_rows)),
+    }
+
     eval_dir = datasets_dir / "evaluation"
     eval_dir.mkdir(parents=True, exist_ok=True)
     (eval_dir / "split_manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    (eval_dir / "data_quality_report.json").write_text(json.dumps(quality_report, indent=2), encoding="utf-8")
     return manifest
