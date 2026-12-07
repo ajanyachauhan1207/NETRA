@@ -1,0 +1,22 @@
+{
+  "raw_count": 147,
+  "cleaned_count": 123,
+  "train_count": 86,
+  "val_count": 18,
+  "test_count": 19,
+  "agent_distribution": {
+    "research": 17,
+    "code": 23,
+    "data": 21,
+    "ml": 15,
+    "vision": 16,
+    "deploy": 14,
+    "security": 17
+  },
+  "sources": {
+    "seed": 84,
+    "workflow_seed": 16,
+    "runs_log": 23
+  },
+  "leakage_free": true
+}

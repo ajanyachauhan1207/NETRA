@@ -1,0 +1,12 @@
+{
+  "train_samples": 86,
+  "val_samples": 18,
+  "test_samples": 19,
+  "fit_ms": 553.66,
+  "inference_ms_per_sample": 0.2363,
+  "val_accuracy": 0.8889,
+  "val_macro_f1": 0.8939,
+  "test_accuracy": 0.6842,
+  "test_macro_f1": 0.6018,
+  "tier_test_accuracy": 0.6842
+}
