@@ -59,6 +59,14 @@ def resolve_search_mode(query: str, mode: str = "auto", depth: str = "balanced")
     if depth == "detailed":
         return "deep"
     try:
+        from nic.serving import recommend as nic_recommend
+
+        nic_rec = nic_recommend(q, depth=depth)
+        if nic_rec.deployment_mode in ("assisted", "active") and nic_rec.confidence_band == "high":
+            return nic_rec.search_strategy
+    except Exception:
+        pass
+    try:
         from core.neural_router import predict_execution_strategy
 
         strat = predict_execution_strategy(q)

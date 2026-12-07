@@ -189,6 +189,14 @@ def run_task(task: str, require_approval: bool = False, tier: str | None = None)
     except Exception:
         pass
     chosen_tier = tier or strat.get("tier") or "balanced"
+    try:
+        from nic.serving import recommend as nic_recommend
+
+        nic_rec = nic_recommend(task, explicit_tier=tier)
+        if nic_rec.deployment_mode in ("assisted", "active") and nic_rec.confidence_band != "low":
+            chosen_tier = tier or nic_rec.model_tier
+    except Exception:
+        pass
     plugin_hit = match_plugin_keyword(task)
     if plugin_hit:
         pmod = get_plugin_module(plugin_hit)

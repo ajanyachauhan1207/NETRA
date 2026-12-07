@@ -1,111 +1,220 @@
-"""Phase 1 NIC serving adapter wrapping existing NETRA neural_router & telemetry."""
+"""Phase 8 NIC serving adapter uniting MultiTaskNICNet, PerfPredictor, OODDetector & LinUCB."""
 
+from pathlib import Path
+import threading
 import time
+from typing import Any
 
-from core.neural_router import brain_status, predict_execution_strategy
-from core.telemetry import snapshot as telemetry_snapshot
+import numpy as np
+import torch
+
+from core.neural_router import CANONICAL_ORDER, brain_status, predict_execution_strategy
+from nic.bandits.contextual_bandit import ConstrainedLinUCB
+from nic.confidence.calibration import OODDetector, TemperatureScaler
 from nic.config.settings import NICConfig, get_nic_config
 from nic.decision.schemas import NICRecommendation, NICRequest
+from nic.encoders.semantic_encoder import get_semantic_encoder
+from nic.models.multitask_net import COMPLEXITIES, EXEC_MODES, SEARCH_MODES, TIERS, MultiTaskNICNet
+from nic.performance.predictor import PredictivePerformanceNetwork
 from nic.telemetry.schema import NICShadowRecord, record_shadow_comparison
-
-# Transparent baseline estimates used until Phase 5 trained predictors are active.
-_BASELINE_LATENCY_MS = {"fast": 650.0, "balanced": 1200.0, "pro": 2600.0}
-_BASELINE_TOKENS = {"low": 220, "medium": 550, "high": 1250}
 
 
 class NICServingAdapter:
-    """Clean boundary between NETRA orchestration and NIC intelligence predictions."""
+    """Unified NIC inference adapter supporting shadow, assisted, and active modes."""
 
     def __init__(self, config: NICConfig | None = None) -> None:
         self._config = config
+        self._lock = threading.Lock()
+        self._loaded = False
+        self._mt_model: MultiTaskNICNet | None = None
+        self._intent_vocab: list[str] = []
+        self._ood: OODDetector | None = None
+        self._temp: TemperatureScaler = TemperatureScaler(1.0)
+        self._perf: PredictivePerformanceNetwork | None = None
+        self._bandit: ConstrainedLinUCB | None = None
 
     @property
     def config(self) -> NICConfig:
         return self._config or get_nic_config()
 
-    def _baseline_estimates(self, tier: str, complexity: str, needs_search: bool) -> tuple[float, int]:
-        try:
-            snap = telemetry_snapshot()
-            gem_avg = float(snap.get("latencies", {}).get("gemini_api_ms", {}).get("avg_ms") or 0.0)
-            srch_avg = float(snap.get("latencies", {}).get("search_ms", {}).get("avg_ms") or 0.0)
-        except Exception:
-            gem_avg = 0.0
-            srch_avg = 0.0
-        base_lat = gem_avg if gem_avg > 0 else _BASELINE_LATENCY_MS.get(tier, 1200.0)
-        if needs_search:
-            base_lat += srch_avg if srch_avg > 0 else 450.0
-        return round(base_lat, 1), _BASELINE_TOKENS.get(complexity, 550)
+    def _ensure_loaded(self) -> None:
+        if self._loaded:
+            return
+        with self._lock:
+            if self._loaded:
+                return
+            art_dir = self.config.artifacts_dir
+            ckpt_path = art_dir / "nic_multitask.pt"
+            if ckpt_path.is_file():
+                try:
+                    ckpt = torch.load(ckpt_path, map_location="cpu", weights_only=True)
+                    model = MultiTaskNICNet(in_dim=ckpt["in_dim"], num_intents=len(ckpt["intent_vocab"]))
+                    model.load_state_dict(ckpt["state_dict"])
+                    model.eval()
+                    self._mt_model = model
+                    self._intent_vocab = list(ckpt["intent_vocab"])
+                except Exception:
+                    self._mt_model = None
+
+            cal_path = art_dir / "nic_calibration.joblib"
+            if cal_path.is_file():
+                try:
+                    import joblib
+
+                    cal = joblib.load(cal_path)
+                    ood = OODDetector(
+                        sim_threshold=float(cal.get("sim_threshold", 0.25)),
+                        entropy_threshold=float(cal.get("entropy_threshold", 0.80)),
+                    )
+                    ood.train_embeddings = cal.get("train_embeddings")
+                    self._ood = ood
+                    # Guard against over-sharpening on small val splits: only soften (T >= 1.0)
+                    t_val = float(cal.get("temperature", 1.0))
+                    self._temp = TemperatureScaler(t_val if t_val >= 1.0 else 1.0)
+                except Exception:
+                    self._ood = None
+
+            perf = PredictivePerformanceNetwork(artifact_path=art_dir / "perf_predictor.joblib")
+            if perf.artifact_path.is_file():
+                try:
+                    import joblib
+
+                    pdata = joblib.load(perf.artifact_path)
+                    perf._lat_reg = pdata.get("lat_reg")
+                    perf._tok_reg = pdata.get("tok_reg")
+                    perf._trained_samples = int(pdata.get("samples", 0))
+                except Exception:
+                    pass
+            self._perf = perf
+
+            bandit_path = art_dir / "nic_linucb.joblib"
+            if bandit_path.is_file():
+                try:
+                    import joblib
+
+                    bdata = joblib.load(bandit_path)
+                    b = ConstrainedLinUCB(alpha=float(bdata.get("alpha", 0.20)))
+                    b._A = bdata.get("A", b._A)
+                    b._b = bdata.get("b", b._b)
+                    b._counts = bdata.get("counts", b._counts)
+                    self._bandit = b
+                except Exception:
+                    self._bandit = None
+
+            self._loaded = True
+
+    def status(self) -> dict[str, Any]:
+        """Return loaded subsystem status for monitoring."""
+        self._ensure_loaded()
+        return {
+            "deployment_mode": self.config.deployment_mode,
+            "multitask_loaded": self._mt_model is not None,
+            "calibration_loaded": self._ood is not None,
+            "performance_trained": bool(self._perf and self._perf._lat_reg is not None),
+            "bandit_loaded": self._bandit is not None,
+        }
 
     def recommend(self, req: NICRequest) -> NICRecommendation:
-        """Produce a structured NICRecommendation without mutating NETRA execution state."""
+        """Produce a structured NICRecommendation using MultiTaskNICNet + Perf + OOD + Bandit."""
         t0 = time.perf_counter()
+        self._ensure_loaded()
         cfg = self.config
-        strat = predict_execution_strategy(req.task)
-        st = brain_status()
-        model_ver = str(st.get("version") or "baseline-v1")
+        legacy = predict_execution_strategy(req.task)
+        legacy_agent = str(legacy.get("agent") or "research")
+        legacy_tier = str(legacy.get("tier") or "balanced")
 
-        conf = float(strat.get("confidence") or 0.0)
-        band = strat.get("band", "low")
-        if conf >= cfg.thresholds.high:
-            band = "high"
-        elif conf >= cfg.thresholds.medium:
-            band = "medium"
+        if self._mt_model is not None:
+            enc = get_semantic_encoder()
+            X_np, _ = enc.encode_fused([req.task])
+            emb = X_np[0, : enc.embedding_dim]
+            with torch.no_grad():
+                out = self._mt_model(torch.tensor(X_np, dtype=torch.float32))
+            ag_logits = out["agent"][0].numpy().reshape(1, -1)
+            ag_probs = self._temp.predict_proba(ag_logits)[0]
+            ag_idx = int(np.argmax(ag_probs))
+            primary_agent = CANONICAL_ORDER[ag_idx]
+            multi_probs = torch.sigmoid(out["multi_agent"][0]).numpy()
+            agents = [CANONICAL_ORDER[i] for i, p in enumerate(multi_probs) if p >= 0.5] or [primary_agent]
+            intent = self._intent_vocab[int(out["intent"][0].argmax().item())] if self._intent_vocab else str(legacy.get("intent") or "simple_qa")
+            tier = TIERS[int(out["tier"][0].argmax().item())]
+            search_strategy = SEARCH_MODES[int(out["search"][0].argmax().item())]
+            needs_memory = float(torch.sigmoid(out["memory"][0]).item()) >= 0.5
+            exec_mode = EXEC_MODES[int(out["exec_mode"][0].argmax().item())]
+            complexity = COMPLEXITIES[int(out["complexity"][0].argmax().item())]
+
+            if self._ood is not None:
+                ood_info = self._ood.assess(emb, ag_probs, cfg.thresholds.high, cfg.thresholds.medium)
+                conf = float(ood_info["confidence"])
+                band = str(ood_info["band"])
+                uncertainty: dict[str, float | bool] = {
+                    "entropy": float(ood_info["entropy"]),
+                    "max_cosine_sim": float(ood_info["max_cosine_sim"]),
+                    "is_ood": bool(ood_info["is_ood"]),
+                    "calibration_applied": True,
+                }
+            else:
+                conf = round(float(ag_probs[ag_idx]), 4)
+                band = "high" if conf >= cfg.thresholds.high else ("medium" if conf >= cfg.thresholds.medium else "low")
+                uncertainty = {"is_ood": band == "low", "calibration_applied": False}
+            model_ver = "nic-multitask-pt"
         else:
-            band = "low"
+            agents = list(legacy["workflow"]) if legacy.get("multi_agent") and legacy.get("workflow") else [legacy_agent]
+            intent = str(legacy.get("intent") or "simple_qa")
+            tier = legacy_tier
+            complexity = str(legacy.get("complexity") or "medium")
+            needs_search = bool(legacy.get("needs_search", False))
+            search_strategy = "deep" if (req.depth == "detailed" and needs_search) else ("targeted" if needs_search else "none")
+            needs_memory = bool(legacy.get("needs_memory", False))
+            exec_mode = "multi_agent" if len(agents) > 1 else ("direct" if complexity == "low" and not needs_search else "single_agent")
+            conf = float(legacy.get("confidence") or 0.0)
+            band = str(legacy.get("band") or "low")
+            uncertainty = {"is_ood": band == "low", "calibration_applied": False}
+            model_ver = str(brain_status().get("version") or "legacy-mlp")
 
-        agents = (
-            [req.explicit_agent]
-            if req.explicit_agent
-            else (list(strat["workflow"]) if strat.get("multi_agent") and strat.get("workflow") else [str(strat.get("agent") or "research")])
-        )
-        tier = req.explicit_tier or str(strat.get("tier") or "balanced")
-        if tier not in ("fast", "balanced", "pro"):
-            tier = "balanced"
-
-        complexity = str(strat.get("complexity") or "medium")
-        if complexity not in ("low", "medium", "high"):
-            complexity = "medium"
-
-        needs_search = bool(strat.get("needs_search", False))
-        if req.depth == "detailed" and needs_search:
+        if req.explicit_agent:
+            agents = [req.explicit_agent]
+        if req.explicit_tier:
+            tier = req.explicit_tier
+        if req.depth == "detailed" and search_strategy == "targeted":
             search_strategy = "deep"
-        elif needs_search:
-            search_strategy = "targeted"
-        else:
-            search_strategy = "none"
 
-        exec_mode = (
-            "multi_agent"
-            if len(agents) > 1
-            else ("direct" if complexity == "low" and not needs_search else "single_agent")
+        perf_est = (self._perf or PredictivePerformanceNetwork()).estimate(
+            tier=tier,
+            complexity=complexity,
+            search_strategy=search_strategy,
+            needs_memory=needs_memory,
+            exec_mode=exec_mode,
         )
-        pred_lat, pred_tok = self._baseline_estimates(tier, complexity, needs_search)
+        uncertainty["baseline_estimate"] = perf_est.estimation_source == "baseline_fallback"
+
+        if self._bandit is not None:
+            ctx = ConstrainedLinUCB.build_context(
+                complexity=complexity,
+                needs_search=search_strategy != "none",
+                needs_memory=needs_memory,
+                char_len=len(req.task),
+                confidence=conf,
+            )
+            b_pick = self._bandit.select_arm(ctx, complexity=complexity, requires_search=search_strategy != "none", shadow_only=True)
+            uncertainty["bandit_prefers_different"] = b_pick["arm_key"] != f"{tier}:{search_strategy}"
+
         routing_ms = round((time.perf_counter() - t0) * 1000.0, 3)
-
-        fallback = (
-            "direct"
-            if band == "high"
-            else ("keyword_tiebreak" if band == "medium" else "llm_fast_router")
-        )
+        fallback = "direct" if band == "high" else ("keyword_tiebreak" if band == "medium" else "llm_fast_router")
 
         rec = NICRecommendation(
-            intent=str(strat.get("intent") or "simple_qa"),
+            intent=intent,
             agents=agents,
             model_tier=tier,  # type: ignore[arg-type]
             search_strategy=search_strategy,  # type: ignore[arg-type]
-            needs_memory=bool(strat.get("needs_memory", False)),
+            needs_memory=needs_memory,
             execution_mode=exec_mode,  # type: ignore[arg-type]
             complexity=complexity,  # type: ignore[arg-type]
-            predicted_latency_ms=pred_lat,
-            predicted_tokens=pred_tok,
+            predicted_latency_ms=perf_est.predicted_total_latency_ms,
+            predicted_tokens=perf_est.predicted_tokens,
             confidence=round(conf, 4),
             confidence_band=band,  # type: ignore[arg-type]
-            uncertainty={
-                "is_ood": band == "low",
-                "calibration_applied": False,
-                "baseline_estimate": True,
-            },
-            explanation=f"NIC Phase 1 adapter ({model_ver}) -> intent={strat.get('intent')}, band={band} ({conf:.2f})",
+            uncertainty=uncertainty,
+            explanation=f"NIC ({model_ver}, perf={perf_est.estimation_source}) -> intent={intent}, band={band} ({conf:.2f})",
             fallback_recommendation=fallback,
             deployment_mode=cfg.deployment_mode,
             model_version=model_ver,
@@ -113,8 +222,6 @@ class NICServingAdapter:
         )
 
         if cfg.deployment_mode == "shadow":
-            legacy_agent = str(strat.get("agent") or "research")
-            legacy_tier = str(strat.get("tier") or "balanced")
             record_shadow_comparison(
                 NICShadowRecord(
                     ts=time.time(),

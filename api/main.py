@@ -216,6 +216,33 @@ def router_outcomes() -> dict:
     return outcome_summary()
 
 
+@app.get("/nic/status", dependencies=[Depends(_require_viewer)])
+def nic_status() -> dict:
+    """Return NIC Neural Intelligence Core subsystem status and shadow agreement summary."""
+    from nic.serving.adapter import _DEFAULT_ADAPTER
+    from nic.telemetry import shadow_summary
+
+    return {**_DEFAULT_ADAPTER.status(), "shadow": shadow_summary()}
+
+
+@app.post("/nic/recommend", dependencies=[Depends(_require_viewer)])
+def nic_recommend_endpoint(body: dict) -> dict:
+    """Return a structured NICRecommendation for a task request."""
+    from nic.decision import NICRequest
+    from nic.serving.adapter import _DEFAULT_ADAPTER
+
+    req = NICRequest(**body)
+    return _DEFAULT_ADAPTER.recommend(req).model_dump()
+
+
+@app.get("/nic/shadow", dependencies=[Depends(_require_viewer)])
+def nic_shadow() -> dict:
+    """Return shadow-mode comparison summary between NIC and legacy routing."""
+    from nic.telemetry import shadow_summary
+
+    return shadow_summary()
+
+
 @app.get("/memory/stats", dependencies=[Depends(_require_viewer)])
 def memory_summary() -> dict:
     """Return stored memory chunk counts by category."""
