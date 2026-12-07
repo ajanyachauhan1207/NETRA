@@ -1,0 +1,27 @@
+{
+  "backend": "sentence_transformer",
+  "device": "cpu",
+  "fit_ms": 1643.66,
+  "best_val_loss": 2.8731,
+  "val": {
+    "samples": 18,
+    "forward_ms_per_sample": 0.0634,
+    "agent_accuracy": 0.9444,
+    "agent_macro_f1": 0.9429,
+    "multi_agent_micro_f1": 0.8095,
+    "tier_accuracy": 0.7778,
+    "search_accuracy": 0.8889,
+    "complexity_accuracy": 0.7778
+  },
+  "test": {
+    "samples": 19,
+    "forward_ms_per_sample": 0.1066,
+    "agent_accuracy": 0.7895,
+    "agent_macro_f1": 0.7209,
+    "multi_agent_micro_f1": 0.75,
+    "tier_accuracy": 0.8421,
+    "search_accuracy": 0.8947,
+    "complexity_accuracy": 0.7368
+  },
+  "checkpoint": "model_artifacts\\nic_multitask.pt"
+}
