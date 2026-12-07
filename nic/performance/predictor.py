@@ -1,4 +1,4 @@
-"""Phase 5 Predictive Performance Network: latency, tokens, completion & quality estimation."""
+"""NIC 2.0 Phase 3 Predictive Performance Network: separate targets, missing-safe filtering & CV comparison."""
 
 import json
 from pathlib import Path
@@ -33,17 +33,86 @@ class PerformanceEstimate(BaseModel):
     measured_telemetry_samples: dict[str, int]
 
 
+def _rows_to_matrix(rows: list[dict[str, Any]]) -> np.ndarray:
+    mats = []
+    for r in rows:
+        tier = str(r.get("tier", "balanced"))
+        comp = str(r.get("complexity", "medium"))
+        srch = "targeted" if r.get("needs_search") else "none"
+        mem = bool(r.get("needs_memory", False))
+        multi = len(r.get("agents") or []) > 1
+        char_len = float(len(str(r.get("task") or "")))
+        mats.append(
+            [
+                1.0 if tier == "fast" else 0.0,
+                1.0 if tier == "balanced" else 0.0,
+                1.0 if tier == "pro" else 0.0,
+                1.0 if comp == "low" else 0.0,
+                1.0 if comp == "medium" else 0.0,
+                1.0 if comp == "high" else 0.0,
+                1.0 if srch != "none" else 0.0,
+                1.0 if srch == "deep" else 0.0,
+                1.0 if mem else 0.0,
+                1.0 if multi else 0.0,
+                min(2.0, char_len / 150.0),
+            ]
+        )
+    return np.asarray(mats, dtype=np.float32)
+
+
+def _compare_regressors(X: np.ndarray, y_raw: np.ndarray) -> tuple[Any, dict[str, Any]]:
+    """Compare Ridge, GradientBoostingRegressor, and LGBMRegressor via 3-fold CV MAE/RMSE."""
+    from lightgbm import LGBMRegressor
+    from sklearn.ensemble import GradientBoostingRegressor
+    from sklearn.linear_model import Ridge
+    from sklearn.metrics import mean_absolute_error, root_mean_squared_error
+    from sklearn.model_selection import KFold
+
+    y_log = np.log1p(y_raw)
+    n_splits = min(3, len(y_raw))
+    kf = KFold(n_splits=n_splits, shuffle=True, random_state=42)
+
+    candidates = {
+        "ridge": lambda: Ridge(alpha=1.0),
+        "gbr": lambda: GradientBoostingRegressor(max_depth=2, n_estimators=40, learning_rate=0.08, random_state=42),
+        "lgbm": lambda: LGBMRegressor(n_estimators=40, max_depth=3, min_child_samples=3, learning_rate=0.08, random_state=42, verbosity=-1),
+    }
+
+    report: dict[str, Any] = {}
+    best_name = "ridge"
+    best_mae = float("inf")
+
+    for name, factory in candidates.items():
+        oof_preds = np.zeros_like(y_raw, dtype=np.float64)
+        for tr_i, va_i in kf.split(X):
+            est = factory()
+            est.fit(X[tr_i], y_log[tr_i])
+            oof_preds[va_i] = np.expm1(np.maximum(0.0, est.predict(X[va_i])))
+        mae = round(float(mean_absolute_error(y_raw, oof_preds)), 2)
+        rmse = round(float(root_mean_squared_error(y_raw, oof_preds)), 2)
+        report[name] = {"cv_mae": mae, "cv_rmse": rmse}
+        if mae < best_mae:
+            best_mae = mae
+            best_name = name
+
+    winner = candidates[best_name]()
+    winner.fit(X, y_log)
+    return winner, {"selected": best_name, "samples": int(len(y_raw)), "candidates": report}
+
+
 class PredictivePerformanceNetwork:
-    """Predicts latency, tokens, completion probability, and quality with transparent fallbacks."""
+    """Predicts separate latency, token, completion, and quality targets with transparent provenance."""
 
     def __init__(self, artifact_path: Path = Path("model_artifacts") / "perf_predictor.joblib") -> None:
         self.artifact_path = artifact_path
         self._lat_reg = None
         self._tok_reg = None
+        self._model_lat_reg = None
+        self._search_lat_reg = None
         self._trained_samples = 0
 
     @staticmethod
-    def _row_to_vec(tier: str, complexity: str, search_strategy: str, needs_memory: bool, exec_mode: str) -> np.ndarray:
+    def _row_to_vec(tier: str, complexity: str, search_strategy: str, needs_memory: bool, exec_mode: str, char_len: int = 80) -> np.ndarray:
         return np.array(
             [
                 1.0 if tier == "fast" else 0.0,
@@ -56,58 +125,64 @@ class PredictivePerformanceNetwork:
                 1.0 if search_strategy == "deep" else 0.0,
                 1.0 if needs_memory else 0.0,
                 1.0 if exec_mode == "multi_agent" else 0.0,
+                min(2.0, float(char_len) / 150.0),
             ],
             dtype=np.float32,
         )
 
-    def fit_from_records(self, records: list[dict[str, Any]], min_samples: int = 10) -> dict[str, Any]:
-        """Train Ridge regressors if sufficient real measured latency/token records exist."""
+    def fit_from_records(
+        self,
+        records: list[dict[str, Any]],
+        min_samples: int = 10,
+        eval_out_path: Path | None = None,
+    ) -> dict[str, Any]:
+        """Train separate regressors on strictly non-null measured rows (never treating missing as 0)."""
         import joblib
-        from sklearn.linear_model import Ridge
 
         lat_rows = [r for r in records if r.get("latency_ms") is not None and float(r["latency_ms"]) > 0]
         if len(lat_rows) < min_samples:
             return {"trained": False, "measured_samples": len(lat_rows), "required": min_samples}
 
-        X = np.vstack(
-            [
-                self._row_to_vec(
-                    str(r.get("tier", "balanced")),
-                    str(r.get("complexity", "medium")),
-                    "targeted" if r.get("needs_search") else "none",
-                    bool(r.get("needs_memory", False)),
-                    "multi_agent" if len(r.get("agents") or []) > 1 else "single_agent",
-                )
-                for r in lat_rows
-            ]
-        )
-        y_lat = np.log1p(np.array([float(r["latency_ms"]) for r in lat_rows], dtype=np.float32))
-        self._lat_reg = Ridge(alpha=1.0).fit(X, y_lat)
+        X_lat = _rows_to_matrix(lat_rows)
+        y_lat = np.array([float(r["latency_ms"]) for r in lat_rows], dtype=np.float32)
+        self._lat_reg, lat_eval = _compare_regressors(X_lat, y_lat)
 
-        tok_rows = [r for r in lat_rows if r.get("tokens") is not None and float(r["tokens"]) > 0]
+        tok_rows = [r for r in records if r.get("tokens") is not None and float(r["tokens"]) > 0]
+        tok_eval: dict[str, Any] = {"samples": len(tok_rows), "trained": False}
         if len(tok_rows) >= min_samples:
-            X_tok = np.vstack(
-                [
-                    self._row_to_vec(
-                        str(r.get("tier", "balanced")),
-                        str(r.get("complexity", "medium")),
-                        "targeted" if r.get("needs_search") else "none",
-                        bool(r.get("needs_memory", False)),
-                        "multi_agent" if len(r.get("agents") or []) > 1 else "single_agent",
-                    )
-                    for r in tok_rows
-                ]
-            )
-            y_tok = np.log1p(np.array([float(r["tokens"]) for r in tok_rows], dtype=np.float32))
-            self._tok_reg = Ridge(alpha=1.0).fit(X_tok, y_tok)
+            X_tok = _rows_to_matrix(tok_rows)
+            y_tok = np.array([float(r["tokens"]) for r in tok_rows], dtype=np.float32)
+            self._tok_reg, tok_eval = _compare_regressors(X_tok, y_tok)
+            tok_eval["trained"] = True
+
+        # Separate optional sub-targets when real measurements exist
+        srch_rows = [r for r in records if r.get("search_ms") is not None and float(r["search_ms"]) > 0]
+        if len(srch_rows) >= min_samples:
+            self._search_lat_reg, _ = _compare_regressors(_rows_to_matrix(srch_rows), np.array([float(r["search_ms"]) for r in srch_rows], dtype=np.float32))
 
         self._trained_samples = len(lat_rows)
         self.artifact_path.parent.mkdir(parents=True, exist_ok=True)
         joblib.dump(
-            {"lat_reg": self._lat_reg, "tok_reg": self._tok_reg, "samples": self._trained_samples},
+            {
+                "lat_reg": self._lat_reg,
+                "tok_reg": self._tok_reg,
+                "search_lat_reg": self._search_lat_reg,
+                "samples": self._trained_samples,
+            },
             self.artifact_path,
         )
-        return {"trained": True, "measured_samples": len(lat_rows), "token_samples": len(tok_rows)}
+        summary = {
+            "trained": True,
+            "measured_samples": len(lat_rows),
+            "token_samples": len(tok_rows),
+            "search_measured_samples": len(srch_rows),
+            "latency_cv": lat_eval,
+            "tokens_cv": tok_eval,
+        }
+        if eval_out_path is not None:
+            eval_out_path.parent.mkdir(parents=True, exist_ok=True)
+            eval_out_path.write_text(json.dumps(summary, indent=2), encoding="utf-8")
+        return summary
 
     def estimate(
         self,
@@ -117,8 +192,9 @@ class PredictivePerformanceNetwork:
         search_strategy: str = "none",
         needs_memory: bool = False,
         exec_mode: str = "single_agent",
+        char_len: int = 80,
     ) -> PerformanceEstimate:
-        """Return latency, token, completion, and quality estimates with explicit provenance."""
+        """Return separate latency, token, completion, and quality estimates with explicit provenance."""
         snap = telemetry_snapshot()
         lats = snap.get("latencies", {})
         sample_counts = {
@@ -148,10 +224,12 @@ class PredictivePerformanceNetwork:
         source: EstimationSource = "telemetry_adjusted" if has_live_telemetry else "baseline_fallback"
 
         if self._lat_reg is not None:
-            x = self._row_to_vec(tier, complexity, search_strategy, needs_memory, exec_mode).reshape(1, -1)
+            x = self._row_to_vec(tier, complexity, search_strategy, needs_memory, exec_mode, char_len).reshape(1, -1)
             total_ms = float(np.expm1(max(0.0, float(self._lat_reg.predict(x)[0]))))
             if self._tok_reg is not None:
                 tokens = max(32, int(round(float(np.expm1(max(0.0, float(self._tok_reg.predict(x)[0])))))))
+            if self._search_lat_reg is not None and search_strategy != "none":
+                search_ms = float(np.expm1(max(0.0, float(self._search_lat_reg.predict(x)[0]))))
             source = "trained_model"
         else:
             total_ms = model_ms + search_ms + memory_ms + agent_ms

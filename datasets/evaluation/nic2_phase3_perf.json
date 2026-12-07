@@ -1,0 +1,43 @@
+{
+  "trained": true,
+  "measured_samples": 23,
+  "token_samples": 23,
+  "search_measured_samples": 0,
+  "latency_cv": {
+    "selected": "gbr",
+    "samples": 23,
+    "candidates": {
+      "ridge": {
+        "cv_mae": 19592.11,
+        "cv_rmse": 24467.82
+      },
+      "gbr": {
+        "cv_mae": 17538.9,
+        "cv_rmse": 22979.34
+      },
+      "lgbm": {
+        "cv_mae": 19203.96,
+        "cv_rmse": 23388.92
+      }
+    }
+  },
+  "tokens_cv": {
+    "selected": "gbr",
+    "samples": 23,
+    "candidates": {
+      "ridge": {
+        "cv_mae": 4852.28,
+        "cv_rmse": 6508.94
+      },
+      "gbr": {
+        "cv_mae": 4555.97,
+        "cv_rmse": 6149.55
+      },
+      "lgbm": {
+        "cv_mae": 4914.72,
+        "cv_rmse": 6381.27
+      }
+    },
+    "trained": true
+  }
+}
