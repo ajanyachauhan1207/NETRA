@@ -59,11 +59,17 @@ def resolve_search_mode(query: str, mode: str = "auto", depth: str = "balanced")
     if depth == "detailed":
         return "deep"
     try:
+        from nic.config import get_nic_config
         from nic.serving import recommend as nic_recommend
 
+        cfg = get_nic_config()
         nic_rec = nic_recommend(q, depth=depth)
-        if nic_rec.deployment_mode in ("assisted", "active") and nic_rec.confidence_band == "high":
-            return nic_rec.search_strategy
+        is_ood = bool(nic_rec.uncertainty.get("is_ood", False))
+        if nic_rec.confidence_band == "high" and not is_ood:
+            if nic_rec.deployment_mode == "assisted":
+                return nic_rec.search_strategy
+            if nic_rec.deployment_mode == "active" and "search_strategy" in cfg.active_allowed_decisions:
+                return nic_rec.search_strategy
     except Exception:
         pass
     try:

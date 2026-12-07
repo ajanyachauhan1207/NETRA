@@ -58,6 +58,26 @@ from core.trace import prune_logs
 
 app = FastAPI(title="NETRA", version="0.1.0")
 
+
+@app.on_event("startup")
+def _preload_nic_background() -> None:
+    """Warm up local neural router, MiniLM encoder, and NIC artifacts off the event loop."""
+    import threading
+
+    def _warm() -> None:
+        try:
+            from core.neural_router import _load_brain
+            from nic.encoders.semantic_encoder import get_semantic_encoder
+            from nic.serving.adapter import _DEFAULT_ADAPTER
+
+            _load_brain()
+            get_semantic_encoder().encode_text(["warmup"])
+            _DEFAULT_ADAPTER._ensure_loaded()
+        except Exception:
+            pass
+
+    threading.Thread(target=_warm, name="nic-preload", daemon=True).start()
+
 _settings = get_settings()
 app.add_middleware(
     CORSMiddleware,

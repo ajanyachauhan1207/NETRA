@@ -110,7 +110,9 @@ def _keyword_route(text: str) -> str:
 
 
 def choose_agent(state: TaskState) -> AgentName:
-    """Tiered routing: high-conf neural -> direct; medium -> keyword tie-break; low -> LLM."""
+    """Tiered routing: honored NIC override if set; else high-conf neural; medium tie-break; low LLM."""
+    if state.agent in _VALID:
+        return state.agent  # type: ignore[return-value]
     tier_pred = state.tier or "balanced"
     try:
         cls = classify_with_confidence(state.task)
@@ -189,12 +191,23 @@ def run_task(task: str, require_approval: bool = False, tier: str | None = None)
     except Exception:
         pass
     chosen_tier = tier or strat.get("tier") or "balanced"
+    nic_agent_override: str | None = None
     try:
+        from nic.config import get_nic_config
         from nic.serving import recommend as nic_recommend
 
+        cfg = get_nic_config()
         nic_rec = nic_recommend(task, explicit_tier=tier)
-        if nic_rec.deployment_mode in ("assisted", "active") and nic_rec.confidence_band != "low":
+        is_ood = bool(nic_rec.uncertainty.get("is_ood", False))
+        if nic_rec.deployment_mode == "assisted" and nic_rec.confidence_band != "low" and not is_ood:
             chosen_tier = tier or nic_rec.model_tier
+            if nic_rec.confidence_band == "high" and nic_rec.agents and nic_rec.agents[0] in _VALID:
+                nic_agent_override = nic_rec.agents[0]
+        elif nic_rec.deployment_mode == "active" and nic_rec.confidence_band != "low" and not is_ood:
+            if "model_tier" in cfg.active_allowed_decisions:
+                chosen_tier = tier or nic_rec.model_tier
+            if "agent" in cfg.active_allowed_decisions and nic_rec.confidence_band == "high" and nic_rec.agents and nic_rec.agents[0] in _VALID:
+                nic_agent_override = nic_rec.agents[0]
     except Exception:
         pass
     plugin_hit = match_plugin_keyword(task)
@@ -230,7 +243,12 @@ def run_task(task: str, require_approval: bool = False, tier: str | None = None)
                 approval_id=out.get("approval_id"),
             )
     final = orchestrator.invoke(
-        TaskState(task=task, require_approval=require_approval, tier=chosen_tier)
+        TaskState(
+            task=task,
+            agent=nic_agent_override,  # type: ignore[arg-type]
+            require_approval=require_approval,
+            tier=chosen_tier,
+        )
     )
     elapsed_ms = (time.perf_counter() - t_start) * 1000.0
     record_latency("agent_ms", elapsed_ms)

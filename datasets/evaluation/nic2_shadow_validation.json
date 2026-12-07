@@ -1,0 +1,189 @@
+{
+  "deployment_mode": "shadow",
+  "shadow_summary": {
+    "count": 11,
+    "agent_agreement": 0.8182,
+    "tier_agreement": 0.6364,
+    "avg_routing_ms": 1073.586
+  },
+  "cases": [
+    {
+      "task": "what is photosynthesis?",
+      "expected_agent": "research",
+      "expected_tier": "fast",
+      "nic_agents": [
+        "research"
+      ],
+      "nic_tier": "fast",
+      "nic_search": "targeted",
+      "band": "high",
+      "confidence": 0.9686,
+      "is_ood": false,
+      "max_cosine_sim": 0.1876,
+      "pred_latency_ms": 28803.42,
+      "routing_ms": 11493.18
+    },
+    {
+      "task": "write a multi-stage Dockerfile for FastAPI",
+      "expected_agent": "deploy",
+      "expected_tier": "balanced",
+      "nic_agents": [
+        "deploy"
+      ],
+      "nic_tier": "balanced",
+      "nic_search": "none",
+      "band": "high",
+      "confidence": 0.9866,
+      "is_ood": false,
+      "max_cosine_sim": 0.8434,
+      "pred_latency_ms": 37465.82,
+      "routing_ms": 39.65
+    },
+    {
+      "task": "compare LoRA and QLoRA fine-tuning tradeoffs",
+      "expected_agent": "research",
+      "expected_tier": "pro",
+      "nic_agents": [
+        "research"
+      ],
+      "nic_tier": "fast",
+      "nic_search": "targeted",
+      "band": "high",
+      "confidence": 0.9952,
+      "is_ood": false,
+      "max_cosine_sim": 0.2845,
+      "pred_latency_ms": 28803.42,
+      "routing_ms": 35.54
+    },
+    {
+      "task": "write a python token bucket rate limiter with tests",
+      "expected_agent": "code",
+      "expected_tier": "balanced",
+      "nic_agents": [
+        "code"
+      ],
+      "nic_tier": "balanced",
+      "nic_search": "none",
+      "band": "high",
+      "confidence": 0.9945,
+      "is_ood": false,
+      "max_cosine_sim": 0.8583,
+      "pred_latency_ms": 37465.82,
+      "routing_ms": 33.42
+    },
+    {
+      "task": "inspect orders.csv for missing values and outliers",
+      "expected_agent": "data",
+      "expected_tier": "balanced",
+      "nic_agents": [
+        "data"
+      ],
+      "nic_tier": "balanced",
+      "nic_search": "none",
+      "band": "high",
+      "confidence": 0.9969,
+      "is_ood": false,
+      "max_cosine_sim": 0.7169,
+      "pred_latency_ms": 37465.82,
+      "routing_ms": 30.59
+    },
+    {
+      "task": "train XGBoost on fraud.csv and report PR-AUC",
+      "expected_agent": "ml",
+      "expected_tier": "pro",
+      "nic_agents": [
+        "ml"
+      ],
+      "nic_tier": "pro",
+      "nic_search": "none",
+      "band": "high",
+      "confidence": 0.8172,
+      "is_ood": false,
+      "max_cosine_sim": 0.9482,
+      "pred_latency_ms": 36805.76,
+      "routing_ms": 29.07
+    },
+    {
+      "task": "extract line items from scanned_receipt.png",
+      "expected_agent": "vision",
+      "expected_tier": "balanced",
+      "nic_agents": [
+        "vision"
+      ],
+      "nic_tier": "pro",
+      "nic_search": "none",
+      "band": "high",
+      "confidence": 0.9975,
+      "is_ood": false,
+      "max_cosine_sim": 0.6209,
+      "pred_latency_ms": 37465.82,
+      "routing_ms": 30.52
+    },
+    {
+      "task": "audit FastAPI endpoints for missing auth dependencies",
+      "expected_agent": "security",
+      "expected_tier": "pro",
+      "nic_agents": [
+        "security"
+      ],
+      "nic_tier": "pro",
+      "nic_search": "none",
+      "band": "high",
+      "confidence": 0.9906,
+      "is_ood": false,
+      "max_cosine_sim": 0.9654,
+      "pred_latency_ms": 36805.76,
+      "routing_ms": 32.69
+    },
+    {
+      "task": "clean users.csv, build churn classifier, and write Dockerfile",
+      "expected_agent": "data",
+      "expected_tier": "pro",
+      "nic_agents": [
+        "data",
+        "ml",
+        "deploy"
+      ],
+      "nic_tier": "pro",
+      "nic_search": "none",
+      "band": "high",
+      "confidence": 0.9749,
+      "is_ood": false,
+      "max_cosine_sim": 0.6921,
+      "pred_latency_ms": 36805.76,
+      "routing_ms": 37.34
+    },
+    {
+      "task": "help me with this",
+      "expected_agent": "research",
+      "expected_tier": "balanced",
+      "nic_agents": [
+        "code"
+      ],
+      "nic_tier": "balanced",
+      "nic_search": "none",
+      "band": "low",
+      "confidence": 0.2894,
+      "is_ood": true,
+      "max_cosine_sim": 0.2467,
+      "pred_latency_ms": 37465.82,
+      "routing_ms": 31.61
+    },
+    {
+      "task": "zxqjvplk blorbify quantum waffle 99812",
+      "expected_agent": "research",
+      "expected_tier": "balanced",
+      "nic_agents": [
+        "code"
+      ],
+      "nic_tier": "balanced",
+      "nic_search": "none",
+      "band": "low",
+      "confidence": 0.9352,
+      "is_ood": true,
+      "max_cosine_sim": 0.1725,
+      "pred_latency_ms": 37465.82,
+      "routing_ms": 32.76
+    }
+  ]
+}
