@@ -12,6 +12,14 @@ uniform float uNeuralMix;
 varying vec2 vUv;
 varying vec3 vPos;
 
+float hashN(vec2 p) {
+  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+}
+
+float hash1N(float n) {
+  return fract(sin(n * 127.1 + 31.7) * 43758.5453123);
+}
+
 vec3 nexusCol(vec3 p) {
   float ang = atan(p.y, p.x);
   float s = fract((ang + uTime * 0.22) / 6.2831853);
@@ -29,23 +37,48 @@ void main() {
   if (uNeuralMix < 0.02) discard;
 
   float d = vUv.x;
-  float seed = vUv.y; // Per-pathway randomized phase offset
+  float seed = vUv.y;
+  float h1 = hash1N(seed * 73.1 + 2.3);
+  float h2 = hash1N(seed * 137.9 + 5.7);
+  float h3 = hash1N(seed * 211.3 + 9.1);
 
-  // Controlled randomized electrical pulses along individual pathways
-  float pulsePos = fract(uTime * uSpeed * (0.38 + seed * 0.18) + seed * 1.7);
-  float pulse = exp(-pow((d - pulsePos) * 10.0, 2.0));
+  // Bidirectional per-pathway propagation (~25% inward, ~75% outward)
+  float dir = h3 > 0.25 ? 1.0 : -1.0;
+  float speed = max(0.3, uSpeed) * (0.30 + h1 * 0.45);
+  float cycle = uTime * speed + h2 * 13.4;
+  float cycleIdx = floor(cycle);
+  float prog = fract(cycle);
 
-  float sparkPos = fract(uTime * uSpeed * 0.85 + seed * 3.1);
-  float spark = exp(-pow((d - sparkPos) * 16.0, 2.0)) * 0.65;
+  // Sparse activation gating scaled by NETRA neural intensity
+  float actThresh = clamp(0.78 - uIntensity * 0.36 - uWaveIntensity * 0.28, 0.14, 0.85);
+  float active = smoothstep(actThresh - 0.12, actThresh + 0.08, hashN(vec2(seed * 50.0, cycleIdx)));
 
-  // Bidirectional wave illumination (inward on request, outward on response)
-  float waveTarget = uWaveDirection > 0.0 ? uWaveProgress : (1.0 - uWaveProgress);
-  float waveHit = exp(-pow((d - waveTarget) * 8.5, 2.0)) * uWaveIntensity;
+  float headPos = dir > 0.0 ? prog : (1.0 - prog);
+  float behind = dir > 0.0 ? (headPos - d) : (d - headPos);
+  float lead = exp(-pow((d - headPos) * 26.0, 2.0));
+  float trail = smoothstep(0.28, 0.0, behind) * step(0.0, behind) * 0.62;
+  float pulse = (lead + trail) * active;
 
-  float glow = 0.18 + pulse * (0.72 + uIntensity * 0.65) + spark + waveHit * 1.3;
+  // Secondary micro-spark on branches
+  float sparkCycle = uTime * speed * 1.45 + h1 * 19.7;
+  float sparkProg = fract(sparkCycle);
+  float sparkHead = dir > 0.0 ? sparkProg : (1.0 - sparkProg);
+  float spark = exp(-pow((d - sparkHead) * 32.0, 2.0)) * 0.55 * step(0.55, hashN(vec2(seed * 91.0, floor(sparkCycle))));
+
+  // Asynchronous staggered event burst (NO uniform circular wave across pathways)
+  float surgeGate = smoothstep(0.22, 0.78, h2);
+  float localWave = clamp(uWaveProgress + (h1 - 0.5) * 0.42, 0.0, 1.0);
+  float waveTarget = uWaveDirection > 0.0 ? localWave : (1.0 - localWave);
+  float surgeBehind = uWaveDirection > 0.0 ? (waveTarget - d) : (d - waveTarget);
+  float waveHit = (exp(-pow((d - waveTarget) * 20.0, 2.0)) + smoothstep(0.25, 0.0, surgeBehind) * step(0.0, surgeBehind) * 0.55)
+                * uWaveIntensity * surgeGate * 1.15;
+
+  float glow = 0.10 + pulse * (0.78 + uIntensity * 0.60) + spark + waveHit;
   vec3 baseCol = mix(uPrimary, nexusCol(vPos), uNexusMix);
-  vec3 col = mix(baseCol, uAccent, clamp(pulse * 0.45 + waveHit * 0.7, 0.0, 1.0));
+  vec3 whiteBlue = vec3(0.90, 0.97, 1.0);
+  vec3 col = mix(baseCol, whiteBlue, clamp(lead * active * 0.65, 0.0, 0.8));
+  col = mix(col, uAccent, clamp((step(0.72, h1) * pulse * 0.7) + waveHit * 0.45, 0.0, 0.85));
 
   float edgeFade = smoothstep(0.0, 0.06, d) * smoothstep(1.0, 0.88, d);
-  gl_FragColor = vec4(col * glow * 1.3, clamp(glow * edgeFade * uNeuralMix, 0.0, 0.94));
+  gl_FragColor = vec4(col * glow * 1.25, clamp(glow * edgeFade * uNeuralMix, 0.0, 0.92));
 }

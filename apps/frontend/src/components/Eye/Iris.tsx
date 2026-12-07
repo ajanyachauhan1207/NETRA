@@ -16,6 +16,7 @@ export function Iris() {
       uAccent: { value: new THREE.Color('#e2a84b') },
       uSilver: { value: new THREE.Color('#dbeafe') },
       uIntensity: { value: 0.42 },
+      uSpeed: { value: 0.55 },
       uDisplacement: { value: 1.0 },
       uWaveProgress: { value: -1.0 },
       uWaveIntensity: { value: 0.0 },
@@ -57,6 +58,7 @@ export function Iris() {
     mat.uniforms.uAccent.value.copy(eng.iris.accent);
     mat.uniforms.uSilver.value.copy(eng.iris.silver);
     mat.uniforms.uIntensity.value = eng.iris.neuralIntensity;
+    mat.uniforms.uSpeed.value = eng.iris.impulseSpeed;
     mat.uniforms.uPupilRadius.value = 0.265 * eng.iris.pupilSize;
     mat.uniforms.uErrorMode.value = eng.iris.activeDesign === 'ragnar' || eng.currentState === 'error' ? 1.0 : 0.0;
     mat.uniforms.uNexusMix.value = eng.iris.nexusMix;
