@@ -51,13 +51,13 @@ void main() {
 
   // Sparse activation gating scaled by NETRA neural intensity
   float actThresh = clamp(0.78 - uIntensity * 0.36 - uWaveIntensity * 0.28, 0.14, 0.85);
-  float active = smoothstep(actThresh - 0.12, actThresh + 0.08, hashN(vec2(seed * 50.0, cycleIdx)));
+  float isActive = smoothstep(actThresh - 0.12, actThresh + 0.08, hashN(vec2(seed * 50.0, cycleIdx)));
 
   float headPos = dir > 0.0 ? prog : (1.0 - prog);
   float behind = dir > 0.0 ? (headPos - d) : (d - headPos);
   float lead = exp(-pow((d - headPos) * 26.0, 2.0));
   float trail = smoothstep(0.28, 0.0, behind) * step(0.0, behind) * 0.62;
-  float pulse = (lead + trail) * active;
+  float pulse = (lead + trail) * isActive;
 
   // Secondary micro-spark on branches
   float sparkCycle = uTime * speed * 1.45 + h1 * 19.7;
@@ -76,7 +76,7 @@ void main() {
   float glow = 0.10 + pulse * (0.78 + uIntensity * 0.60) + spark + waveHit;
   vec3 baseCol = mix(uPrimary, nexusCol(vPos), uNexusMix);
   vec3 whiteBlue = vec3(0.90, 0.97, 1.0);
-  vec3 col = mix(baseCol, whiteBlue, clamp(lead * active * 0.65, 0.0, 0.8));
+  vec3 col = mix(baseCol, whiteBlue, clamp(lead * isActive * 0.65, 0.0, 0.8));
   col = mix(col, uAccent, clamp((step(0.72, h1) * pulse * 0.7) + waveHit * 0.45, 0.0, 0.85));
 
   float edgeFade = smoothstep(0.0, 0.06, d) * smoothstep(1.0, 0.88, d);

@@ -77,8 +77,8 @@ float fibreImpulse(float rNorm, float seed, float speedScale, float actThresh, f
 
   // Per-cycle stochastic gating so not all fibres fire simultaneously
   float cycleGate = hash(vec2(seed, cycleIdx));
-  float active = smoothstep(actThresh - 0.12, actThresh + 0.08, cycleGate);
-  if (active < 0.01) return 0.0;
+  float isActive = smoothstep(actThresh - 0.12, actThresh + 0.08, cycleGate);
+  if (isActive < 0.01) return 0.0;
 
   float headPos = dir > 0.0 ? prog : (1.0 - prog);
   float behind = dir > 0.0 ? (headPos - rNorm) : (rNorm - headPos);
@@ -86,7 +86,7 @@ float fibreImpulse(float rNorm, float seed, float speedScale, float actThresh, f
   float head = exp(-pow((rNorm - headPos) * 34.0, 2.0));
   float trail = smoothstep(0.24, 0.0, behind) * step(0.0, behind) * 0.58;
   float edgeEnv = smoothstep(0.0, 0.07, prog) * smoothstep(1.0, 0.85, prog);
-  return (head + trail) * active * edgeEnv;
+  return (head + trail) * isActive * edgeEnv;
 }
 
 void main() {
