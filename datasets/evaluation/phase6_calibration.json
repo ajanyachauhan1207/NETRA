@@ -1,9 +1,29 @@
 {
-  "temperature": 0.6229,
-  "raw_test_ece": 0.0854,
-  "calibrated_test_ece": 0.1484,
-  "raw_test_brier": 0.2755,
-  "calibrated_test_brier": 0.3057,
+  "selected_method": "raw",
+  "temperature": 1.0,
+  "learned_ood_sim_threshold": 0.1799,
+  "raw_test_ece": 0.0975,
+  "calibrated_test_ece": 0.0975,
+  "raw_test_brier": 0.1642,
+  "calibrated_test_brier": 0.1642,
+  "methods": {
+    "raw": {
+      "val_ece": 0.0407,
+      "test_ece": 0.0975,
+      "test_brier": 0.1642
+    },
+    "temperature_guarded": {
+      "temperature": 1.0,
+      "val_ece": 0.0407,
+      "test_ece": 0.0975,
+      "test_brier": 0.1642
+    },
+    "platt": {
+      "val_ece": 0.0788,
+      "test_ece": 0.1134,
+      "test_brier": 0.181
+    }
+  },
   "reliability_bins": [
     {
       "bin": "0.0-0.2",
@@ -13,27 +33,27 @@
     },
     {
       "bin": "0.2-0.4",
-      "count": 0,
-      "avg_confidence": 0.0,
+      "count": 1,
+      "avg_confidence": 0.3307,
       "avg_accuracy": 0.0
     },
     {
       "bin": "0.4-0.6",
-      "count": 1,
-      "avg_confidence": 0.4487,
-      "avg_accuracy": 0.0
+      "count": 4,
+      "avg_confidence": 0.4795,
+      "avg_accuracy": 0.75
     },
     {
       "bin": "0.6-0.8",
-      "count": 1,
-      "avg_confidence": 0.7374,
-      "avg_accuracy": 0.0
+      "count": 6,
+      "avg_confidence": 0.7122,
+      "avg_accuracy": 0.5
     },
     {
       "bin": "0.8-1.0",
-      "count": 17,
-      "avg_confidence": 0.9785,
-      "avg_accuracy": 0.8824
+      "count": 36,
+      "avg_confidence": 0.9473,
+      "avg_accuracy": 1.0
     }
   ]
 }

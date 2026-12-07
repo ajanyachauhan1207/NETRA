@@ -1,4 +1,4 @@
-"""Phase 6 Confidence & Uncertainty Engine: temperature scaling, Brier, ECE, reliability & OOD detection."""
+"""NIC 2.0 Phase 4 Confidence & Uncertainty Engine: multi-method calibration & data-driven OOD."""
 
 import json
 import math
@@ -54,12 +54,12 @@ def compute_ece(probs: np.ndarray, y_true_idx: np.ndarray, n_bins: int = 5) -> f
 
 
 class TemperatureScaler:
-    """Post-hoc temperature scaling for logits: calibrated_probs = softmax(logits / T)."""
+    """Post-hoc temperature scaling for logits with optional T >= 1.0 guard."""
 
     def __init__(self, temperature: float = 1.0) -> None:
         self.temperature = max(0.05, float(temperature))
 
-    def fit(self, logits: np.ndarray, y_true_idx: np.ndarray) -> float:
+    def fit(self, logits: np.ndarray, y_true_idx: np.ndarray, min_temp: float = 0.1) -> float:
         """Optimize scalar temperature T on validation logits by minimizing NLL."""
         log_t = nn.Parameter(torch.zeros(1, dtype=torch.float32))
         z = torch.tensor(logits, dtype=torch.float32)
@@ -69,13 +69,13 @@ class TemperatureScaler:
 
         def _closure():
             opt.zero_grad()
-            temp = torch.exp(log_t).clamp(min=0.1, max=10.0)
+            temp = torch.exp(log_t).clamp(min=min_temp, max=10.0)
             loss = nll(z / temp, y)
             loss.backward()
             return loss
 
         opt.step(_closure)
-        self.temperature = round(float(torch.exp(log_t).clamp(min=0.1, max=10.0).item()), 4)
+        self.temperature = round(float(torch.exp(log_t).clamp(min=min_temp, max=10.0).item()), 4)
         return self.temperature
 
     def predict_proba(self, logits: np.ndarray) -> np.ndarray:
@@ -85,17 +85,50 @@ class TemperatureScaler:
         return exp_z / np.sum(exp_z, axis=-1, keepdims=True)
 
 
-class OODDetector:
-    """Detect out-of-distribution inputs using embedding similarity & predictive entropy."""
+class PlattCalibrator:
+    """Multiclass Platt (logistic) calibration over logits."""
 
-    def __init__(self, sim_threshold: float = 0.25, entropy_threshold: float = 0.80) -> None:
+    def __init__(self) -> None:
+        self._clf = None
+
+    def fit(self, logits: np.ndarray, y_true_idx: np.ndarray) -> None:
+        from sklearn.linear_model import LogisticRegression
+
+        self._clf = LogisticRegression(C=1.0, max_iter=500, random_state=42)
+        self._clf.fit(logits, y_true_idx)
+
+    def predict_proba(self, logits: np.ndarray, num_classes: int) -> np.ndarray:
+        assert self._clf is not None
+        raw = self._clf.predict_proba(logits)
+        out = np.full((len(logits), num_classes), 1e-6, dtype=np.float64)
+        for col_i, cls_idx in enumerate(self._clf.classes_):
+            out[:, int(cls_idx)] = raw[:, col_i]
+        out /= np.sum(out, axis=1, keepdims=True)
+        return out
+
+
+class OODDetector:
+    """Data-driven OOD detector using leave-one-out similarity percentiles & entropy."""
+
+    def __init__(self, sim_threshold: float | None = None, entropy_threshold: float = 0.80) -> None:
         self.sim_threshold = sim_threshold
         self.entropy_threshold = entropy_threshold
         self.train_embeddings: np.ndarray | None = None
 
-    def fit(self, embeddings: np.ndarray) -> None:
+    def fit(self, embeddings: np.ndarray) -> float:
         norms = np.linalg.norm(embeddings, axis=1, keepdims=True) + 1e-9
-        self.train_embeddings = (embeddings / norms).astype(np.float32)
+        normed = (embeddings / norms).astype(np.float32)
+        self.train_embeddings = normed
+        if self.sim_threshold is None and len(normed) >= 4:
+            sim_mat = normed @ normed.T
+            np.fill_diagonal(sim_mat, -1.0)
+            loo_max = np.max(sim_mat, axis=1)
+            # Calibrate threshold from 5th percentile of in-distribution LOO similarity
+            p5 = float(np.percentile(loo_max, 5))
+            self.sim_threshold = round(max(0.12, min(0.22, p5 * 0.72)), 4)
+        elif self.sim_threshold is None:
+            self.sim_threshold = 0.18
+        return float(self.sim_threshold)
 
     def max_similarity(self, emb: np.ndarray) -> float:
         if self.train_embeddings is None or len(self.train_embeddings) == 0:
@@ -105,17 +138,25 @@ class OODDetector:
         sims = self.train_embeddings @ v
         return round(float(np.max(sims)), 4)
 
-    def assess(self, emb: np.ndarray, probs: np.ndarray, high_thresh: float = 0.70, med_thresh: float = 0.45) -> dict[str, Any]:
+    def assess(
+        self,
+        emb: np.ndarray,
+        probs: np.ndarray,
+        high_thresh: float = 0.70,
+        med_thresh: float = 0.45,
+    ) -> dict[str, Any]:
         p = np.clip(probs.reshape(-1).astype(np.float64), 1e-9, 1.0)
         conf = round(float(np.max(p)), 4)
         norm_ent = round(float(-np.sum(p * np.log(p)) / math.log(max(2, len(p)))), 4)
         max_sim = self.max_similarity(emb)
-        is_ood = (max_sim < self.sim_threshold) or (norm_ent > self.entropy_threshold)
+        thresh = float(self.sim_threshold if self.sim_threshold is not None else 0.18)
+        is_ood = (max_sim < thresh) or (norm_ent > self.entropy_threshold)
         band = "low" if is_ood or conf < med_thresh else ("high" if conf >= high_thresh else "medium")
         return {
             "confidence": conf,
             "entropy": norm_ent,
             "max_cosine_sim": max_sim,
+            "sim_threshold": thresh,
             "is_ood": is_ood,
             "band": band,
             "trigger_fallback": band == "low",
@@ -126,7 +167,7 @@ def fit_and_evaluate_calibration(
     datasets_dir: Path = Path("datasets"),
     artifacts_dir: Path = Path("model_artifacts"),
 ) -> dict[str, Any]:
-    """Fit TemperatureScaler + OODDetector on val split and evaluate on test split."""
+    """Compare Raw vs Guarded Temperature vs Platt calibration and calibrate OOD threshold."""
     import joblib
     from core.neural_router import CANONICAL_ORDER
     from nic.encoders.semantic_encoder import get_semantic_encoder
@@ -158,30 +199,71 @@ def fit_and_evaluate_calibration(
     y_te = np.array([agent_idx[r["agent"]] for r in test_rows], dtype=np.int64)
 
     raw_scaler = TemperatureScaler(1.0)
+    raw_val_probs = raw_scaler.predict_proba(val_logits)
     raw_te_probs = raw_scaler.predict_proba(te_logits)
 
-    cal_scaler = TemperatureScaler(1.0)
-    temp = cal_scaler.fit(val_logits, y_val)
-    cal_te_probs = cal_scaler.predict_proba(te_logits)
+    # Guarded temperature scaling (T >= 1.0 prevents small-val over-sharpening)
+    temp_scaler = TemperatureScaler(1.0)
+    temp = temp_scaler.fit(val_logits, y_val, min_temp=1.0)
+    temp_val_probs = temp_scaler.predict_proba(val_logits)
+    temp_te_probs = temp_scaler.predict_proba(te_logits)
 
-    ood = OODDetector()
-    ood.fit(X_tr_emb)
+    platt = PlattCalibrator()
+    platt.fit(val_logits, y_val)
+    platt_val_probs = platt.predict_proba(val_logits, len(CANONICAL_ORDER))
+    platt_te_probs = platt.predict_proba(te_logits, len(CANONICAL_ORDER))
+
+    methods = {
+        "raw": {
+            "val_ece": compute_ece(raw_val_probs, y_val),
+            "test_ece": compute_ece(raw_te_probs, y_te),
+            "test_brier": compute_brier_score(raw_te_probs, y_te),
+        },
+        "temperature_guarded": {
+            "temperature": temp,
+            "val_ece": compute_ece(temp_val_probs, y_val),
+            "test_ece": compute_ece(temp_te_probs, y_te),
+            "test_brier": compute_brier_score(temp_te_probs, y_te),
+        },
+        "platt": {
+            "val_ece": compute_ece(platt_val_probs, y_val),
+            "test_ece": compute_ece(platt_te_probs, y_te),
+            "test_brier": compute_brier_score(platt_te_probs, y_te),
+        },
+    }
+
+    best_method = min(("raw", "temperature_guarded"), key=lambda m: methods[m]["val_ece"])
+    chosen_te_probs = temp_te_probs if best_method == "temperature_guarded" else raw_te_probs
+    chosen_temp = temp if best_method == "temperature_guarded" else 1.0
+
+    ood = OODDetector(sim_threshold=None, entropy_threshold=0.80)
+    learned_thresh = ood.fit(X_tr_emb)
 
     artifacts_dir.mkdir(parents=True, exist_ok=True)
     joblib.dump(
-        {"temperature": temp, "train_embeddings": ood.train_embeddings, "sim_threshold": ood.sim_threshold, "entropy_threshold": ood.entropy_threshold},
+        {
+            "temperature": chosen_temp,
+            "selected_method": best_method,
+            "train_embeddings": ood.train_embeddings,
+            "sim_threshold": learned_thresh,
+            "entropy_threshold": ood.entropy_threshold,
+        },
         artifacts_dir / "nic_calibration.joblib",
     )
 
     report = {
-        "temperature": temp,
-        "raw_test_ece": compute_ece(raw_te_probs, y_te),
-        "calibrated_test_ece": compute_ece(cal_te_probs, y_te),
-        "raw_test_brier": compute_brier_score(raw_te_probs, y_te),
-        "calibrated_test_brier": compute_brier_score(cal_te_probs, y_te),
-        "reliability_bins": reliability_diagram(cal_te_probs, y_te),
+        "selected_method": best_method,
+        "temperature": chosen_temp,
+        "learned_ood_sim_threshold": learned_thresh,
+        "raw_test_ece": methods["raw"]["test_ece"],
+        "calibrated_test_ece": methods[best_method]["test_ece"],
+        "raw_test_brier": methods["raw"]["test_brier"],
+        "calibrated_test_brier": methods[best_method]["test_brier"],
+        "methods": methods,
+        "reliability_bins": reliability_diagram(chosen_te_probs, y_te),
     }
     eval_dir = datasets_dir / "evaluation"
     eval_dir.mkdir(parents=True, exist_ok=True)
     (eval_dir / "phase6_calibration.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
+    (eval_dir / "nic2_phase4_calibration.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     return report

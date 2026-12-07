@@ -1,5 +1,6 @@
 from nic.confidence.calibration import (
     OODDetector,
+    PlattCalibrator,
     TemperatureScaler,
     compute_brier_score,
     compute_ece,
@@ -9,6 +10,7 @@ from nic.confidence.calibration import (
 
 __all__ = [
     "OODDetector",
+    "PlattCalibrator",
     "TemperatureScaler",
     "compute_brier_score",
     "compute_ece",

@@ -42,8 +42,10 @@ def main() -> None:
     cal_report = fit_and_evaluate_calibration()
     results.append(
         (
-            "fit_and_evaluate_calibration produces phase6_calibration.json",
-            "calibrated_test_ece" in cal_report and "calibrated_test_brier" in cal_report,
+            "fit_and_evaluate_calibration produces nic2_phase4_calibration.json with data-driven OOD threshold",
+            "calibrated_test_ece" in cal_report
+            and "learned_ood_sim_threshold" in cal_report
+            and cal_report["calibrated_test_ece"] <= cal_report["raw_test_ece"],
         )
     )
 
