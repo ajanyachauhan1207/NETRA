@@ -1,0 +1,14 @@
+{
+  "episodes": 350,
+  "linucb_avg_reward": 0.7876,
+  "linucb_last50_avg_reward": 0.7965,
+  "static_balanced_avg_reward": 0.784,
+  "arm_counts": {
+    "fast:none": 100,
+    "fast:targeted": 62,
+    "balanced:none": 59,
+    "balanced:targeted": 84,
+    "pro:targeted": 25,
+    "pro:deep": 20
+  }
+}
