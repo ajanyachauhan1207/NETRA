@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import { KeyRound, ShieldCheck, Volume2, X } from 'lucide-react';
+import { Activity, KeyRound, ShieldCheck, Volume2, X } from 'lucide-react';
 import { audioManager, type AudioPrefs } from '../audio/AudioManager';
-import { getStoredApiKey, netraApi, setStoredApiKey } from '../lib/netra';
+import { getStoredApiKey, netraApi, setStoredApiKey, type TelemetrySnapshot } from '../lib/netra';
 
 type Props = {
   open: boolean;
@@ -14,10 +14,16 @@ export function SettingsModal({ open, onClose, onSaved }: Props) {
   const [testing, setTesting] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
   const [audioPrefs, setAudioPrefs] = useState<AudioPrefs>(() => audioManager.getPrefs());
+  const [telemetry, setTelemetry] = useState<TelemetrySnapshot | null>(null);
 
   useEffect(() => {
     return audioManager.subscribe(() => setAudioPrefs(audioManager.getPrefs()));
   }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    netraApi.getTelemetry().then(setTelemetry).catch(() => {});
+  }, [open]);
 
   if (!open) return null;
 
@@ -162,6 +168,36 @@ export function SettingsModal({ open, onClose, onSaved }: Props) {
               </label>
             ))}
           </div>
+        </div>
+
+        {/* Performance Telemetry Section */}
+        <div className="audio-settings-box" style={{ marginTop: 12 }}>
+          <div className="audio-settings-head">
+            <span className="modal-title">
+              <Activity size={15} /> PERFORMANCE TELEMETRY
+            </span>
+            <button
+              className="hud-mini-btn"
+              onClick={() => netraApi.getTelemetry().then(setTelemetry).catch(() => {})}
+            >
+              REFRESH
+            </button>
+          </div>
+          {telemetry ? (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8, marginTop: 8, fontSize: 12 }}>
+              <div>TTFT Avg: <b>{telemetry.latencies.ttft_ms?.avg_ms ?? 0} ms</b></div>
+              <div>Gemini Avg: <b>{telemetry.latencies.gemini_api_ms?.avg_ms ?? 0} ms</b></div>
+              <div>Router Avg: <b>{telemetry.latencies.classification_ms?.avg_ms ?? 0} ms</b></div>
+              <div>Search Avg: <b>{telemetry.latencies.search_ms?.avg_ms ?? 0} ms</b></div>
+              <div>Memory Avg: <b>{telemetry.latencies.memory_ms?.avg_ms ?? 0} ms</b></div>
+              <div>Agent Avg: <b>{telemetry.latencies.agent_ms?.avg_ms ?? 0} ms</b></div>
+              <div>Tokens: <b>{telemetry.counters.tokens_total}</b></div>
+              <div>Retries: <b>{telemetry.counters.retries_total}</b></div>
+              <div>Cache Hit: <b>{Math.round(telemetry.overall_cache_hit_rate * 100)}%</b></div>
+            </div>
+          ) : (
+            <div style={{ fontSize: 12, opacity: 0.7, marginTop: 6 }}>No telemetry samples yet.</div>
+          )}
         </div>
       </div>
     </div>

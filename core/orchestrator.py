@@ -1,5 +1,7 @@
 ﻿"""LangGraph orchestrator. Routes each task to one agent."""
 
+import time
+
 from langgraph.graph import END, START, StateGraph
 
 from agents.code import run as run_code
@@ -11,8 +13,9 @@ from agents.security import run as run_security
 from agents.vision import run as run_vision
 from core.llm import ask
 from core.models import AgentName, TaskResponse, TaskState
-from core.neural_router import predict_agent, predict_tier
+from core.neural_router import classify_with_confidence, predict_tier
 from core.plugins import get_plugin_module, match_plugin_keyword
+from core.telemetry import record_latency
 
 _VALID: tuple[str, ...] = (
     "research",
@@ -106,12 +109,21 @@ def _keyword_route(text: str) -> str:
 
 
 def choose_agent(state: TaskState) -> AgentName:
-    """Route via local MLP neural router when confident, else LLM, else keywords."""
+    """Tiered routing: high-conf neural -> direct; medium -> keyword tie-break; low -> LLM."""
     try:
-        neural_agent, conf = predict_agent(state.task)
+        cls = classify_with_confidence(state.task)
+        neural_agent = cls.get("agent")
+        conf = float(cls.get("confidence") or 0.0)
+        band = cls.get("band", "low")
         if neural_agent in _VALID:
-            print(f"[router] neural ({conf:.2f}) -> {neural_agent}")
-            return neural_agent  # type: ignore[return-value]
+            if band == "high":
+                print(f"[router] neural high ({conf:.2f}) -> {neural_agent}")
+                return neural_agent  # type: ignore[return-value]
+            if band == "medium":
+                kw = _keyword_route(state.task.lower())
+                chosen = kw if kw != "research" and kw != neural_agent and kw in _VALID else neural_agent
+                print(f"[router] neural medium ({conf:.2f}, kw={kw}) -> {chosen}")
+                return chosen  # type: ignore[return-value]
     except Exception:
         pass
     answer = ask(_ROUTER_PROMPT.format(task=state.task), tier="fast")
@@ -163,10 +175,11 @@ orchestrator = build_graph()
 
 def run_task(task: str, require_approval: bool = False, tier: str | None = None) -> TaskResponse:
     """Run a task through the orchestrator (or a matched plugin) and return the API model."""
+    t_start = time.perf_counter()
     chosen_tier = tier
     if chosen_tier is None:
         try:
-            chosen_tier = predict_tier(task)["tier"]
+            chosen_tier = classify_with_confidence(task).get("tier") or predict_tier(task)["tier"]
         except Exception:
             chosen_tier = "balanced"
     plugin_hit = match_plugin_keyword(task)
@@ -181,6 +194,7 @@ def run_task(task: str, require_approval: bool = False, tier: str | None = None)
                     tier=chosen_tier,
                 )
             )
+            record_latency("agent_ms", (time.perf_counter() - t_start) * 1000.0)
             return TaskResponse(
                 task=task,
                 agent=plugin_hit,
@@ -191,6 +205,7 @@ def run_task(task: str, require_approval: bool = False, tier: str | None = None)
     final = orchestrator.invoke(
         TaskState(task=task, require_approval=require_approval, tier=chosen_tier)
     )
+    record_latency("agent_ms", (time.perf_counter() - t_start) * 1000.0)
     state = final if isinstance(final, TaskState) else TaskState.model_validate(final)
     if state.agent is None:
         raise RuntimeError("Orchestrator finished without choosing an agent.")

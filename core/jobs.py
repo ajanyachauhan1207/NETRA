@@ -15,7 +15,9 @@ from core.planner import run_plan
 from core.trace import progress_listener
 
 DB_PATH = Path("memory") / "netra.db"
-_EXECUTOR = ThreadPoolExecutor(max_workers=2, thread_name_prefix="netra-job")
+_EXECUTOR = ThreadPoolExecutor(max_workers=4, thread_name_prefix="netra-job")
+_SCHEMA_READY = False
+_SCHEMA_LOCK = threading.Lock()
 
 
 @dataclass
@@ -45,19 +47,26 @@ def _now() -> str:
 
 @contextmanager
 def _conn():
+    global _SCHEMA_READY
     with connect(DB_PATH) as db:
-        db.execute(
-            """CREATE TABLE IF NOT EXISTS jobs (
-                job_id TEXT PRIMARY KEY,
-                mode TEXT NOT NULL,
-                task TEXT NOT NULL,
-                status TEXT NOT NULL,
-                created_at TEXT NOT NULL,
-                finished_at TEXT NOT NULL,
-                result_json TEXT,
-                error TEXT NOT NULL
-            )"""
-        )
+        if not _SCHEMA_READY:
+            with _SCHEMA_LOCK:
+                if not _SCHEMA_READY:
+                    db.execute(
+                        """CREATE TABLE IF NOT EXISTS jobs (
+                            job_id TEXT PRIMARY KEY,
+                            mode TEXT NOT NULL,
+                            task TEXT NOT NULL,
+                            status TEXT NOT NULL,
+                            created_at TEXT NOT NULL,
+                            finished_at TEXT NOT NULL,
+                            result_json TEXT,
+                            error TEXT NOT NULL
+                        )"""
+                    )
+                    db.execute("CREATE INDEX IF NOT EXISTS idx_jobs_created ON jobs(created_at DESC)")
+                    db.execute("CREATE INDEX IF NOT EXISTS idx_jobs_status ON jobs(status)")
+                    _SCHEMA_READY = True
         yield db
 
 

@@ -43,6 +43,7 @@ from core.policies import decide_approval, list_approvals
 from core.rbac import list_audit, record_audit, require_role
 from core.scheduler import create_schedule, delete_schedule, list_schedules, trigger_schedule
 from core.search_engine import run_search, stream_search
+from core.telemetry import record_latency, record_request, snapshot as telemetry_snapshot
 from core.templates import delete_template, list_templates, save_template
 from core.tools import WORKSPACE, _safe, project_workspace
 from core.trace import prune_logs
@@ -193,18 +194,31 @@ class SearchRequest(BaseModel):
     max_results: int = 6
     tier: str = "balanced"
     depth: str = "balanced"
+    mode: str = "auto"
 
 
 @app.post("/search", dependencies=[Depends(_require_viewer)])
 def search_engine_post(body: SearchRequest) -> dict:
     """AI Search Engine: combine live web search, shared memory, and synthesized answer."""
-    return run_search(body.query, max_results=body.max_results, tier=body.tier, depth=body.depth)
+    t0 = time.perf_counter()
+    record_request()
+    res = run_search(
+        body.query,
+        max_results=body.max_results,
+        tier=body.tier,
+        depth=body.depth,
+        mode=body.mode,
+    )
+    record_latency("request_ms", (time.perf_counter() - t0) * 1000.0)
+    return res
 
 
 @app.post("/search/stream", dependencies=[Depends(_require_viewer)])
-async def search_engine_stream(body: SearchRequest):
-    """Streaming SSE AI Search Engine for immediate low-latency output."""
+async def search_engine_stream(body: SearchRequest, request: Request):
+    """Streaming SSE AI Search Engine with client-disconnect cancellation."""
     _DONE = object()
+    t0 = time.perf_counter()
+    record_request()
 
     async def _gen():
         it = stream_search(
@@ -212,15 +226,33 @@ async def search_engine_stream(body: SearchRequest):
             max_results=body.max_results,
             tier=body.tier,
             depth=body.depth,
+            mode=body.mode,
         )
-        while True:
-            item = await asyncio.to_thread(next, it, _DONE)
-            if item is _DONE:
-                break
-            kind, payload = item
-            yield f"event: {kind}\ndata: {json.dumps({'data': payload}, default=str)}\n\n"
+        try:
+            while True:
+                if await request.is_disconnected():
+                    break
+                item = await asyncio.to_thread(next, it, _DONE)
+                if item is _DONE:
+                    break
+                kind, payload = item
+                yield f"event: {kind}\ndata: {json.dumps({'data': payload}, default=str)}\n\n"
+        finally:
+            if hasattr(it, "close"):
+                it.close()
+            record_latency("request_ms", (time.perf_counter() - t0) * 1000.0)
 
-    return StreamingResponse(_gen(), media_type="text/event-stream")
+    return StreamingResponse(
+        _gen(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@app.get("/telemetry", dependencies=[Depends(_require_viewer)])
+def telemetry() -> dict:
+    """Live performance telemetry: latencies, TTFT, token usage, retries, and cache hit rates."""
+    return telemetry_snapshot()
 
 
 @app.get("/search", dependencies=[Depends(_require_viewer)])

@@ -2,6 +2,7 @@
 
 import json
 import re
+import time
 from concurrent.futures import ThreadPoolExecutor
 
 from agents import code, data, deploy, ml, research, security, vision
@@ -10,6 +11,7 @@ from core import knowledge_graph, memory
 from core.llm import ask
 from core.neural_router import predict_tier, predict_workflow
 from core.plugins import get_plugin_module, list_plugins
+from core.telemetry import record_latency
 from core.trace import emit_progress
 from core.models import (
     ArtifactReference,
@@ -158,6 +160,7 @@ def _extract_tool_calls(steps) -> list[ToolCallRecord]:
 
 def _run_once(name: str, instruction: str):
     """Run one agent once. Return (answer, evidence, problems, res)."""
+    t0 = time.perf_counter()
     module = _all_agents()[name]
     try:
         chosen_tier = predict_tier(instruction)["tier"]
@@ -166,7 +169,9 @@ def _run_once(name: str, instruction: str):
     try:
         out = module.run(TaskState(task=instruction, tier=chosen_tier))
     except Exception as e:
+        record_latency("agent_ms", (time.perf_counter() - t0) * 1000.0)
         return "", "", [f"agent crashed: {e}"], None
+    record_latency("agent_ms", (time.perf_counter() - t0) * 1000.0)
     res = module._agent.last_result
     answer = out["result"]
     evidence = "\n".join(s.data for s in res.steps if s.kind == "tool_result")

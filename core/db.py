@@ -1,12 +1,15 @@
 """Dual-backend relational store: SQLite (local) or PostgreSQL (multi-node)."""
 
 import sqlite3
+import threading
 from contextlib import contextmanager
 from pathlib import Path
 
 from core.config import get_settings
 
 DEFAULT_DB_PATH = Path("memory") / "netra.db"
+_WAL_INITIALIZED: set[str] = set()
+_WAL_LOCK = threading.Lock()
 
 
 def is_postgres() -> bool:
@@ -59,7 +62,17 @@ def connect(db_path: Path | None = None):
     else:
         target = db_path or DEFAULT_DB_PATH
         target.parent.mkdir(exist_ok=True)
-        con = sqlite3.connect(target)
+        con = sqlite3.connect(target, timeout=10.0, check_same_thread=False)
+        con.execute("PRAGMA busy_timeout=5000")
+        key = str(target.resolve())
+        if key not in _WAL_INITIALIZED:
+            with _WAL_LOCK:
+                if key not in _WAL_INITIALIZED:
+                    con.execute("PRAGMA journal_mode=WAL")
+                    con.execute("PRAGMA synchronous=NORMAL")
+                    con.execute("PRAGMA temp_store=MEMORY")
+                    con.execute("PRAGMA cache_size=-16000")
+                    _WAL_INITIALIZED.add(key)
         try:
             yield _DBSession(con, pg=False)
             con.commit()

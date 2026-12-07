@@ -93,6 +93,34 @@ def main() -> None:
             )
         )
 
+    # No-search mode skips DDGS completely
+    with _patch("core.search_engine.DDGS") as mock_ddgs, _patch("core.search_engine.ask", return_value="Hello!"):
+        r_none = client.post("/search", json={"query": "hi", "tier": "fast", "mode": "none"})
+        results.append(
+            (
+                "POST /search mode=none skips web search",
+                r_none.status_code == 200
+                and r_none.json().get("mode") == "none"
+                and r_none.json().get("sources") == []
+                and not mock_ddgs.called,
+            )
+        )
+
+    # Telemetry endpoint returns latencies, counters, and cache stats
+    r_tel = client.get("/telemetry")
+    tdata = r_tel.json()
+    results.append(
+        (
+            "GET /telemetry returns latencies, counters, and cache hit rate",
+            r_tel.status_code == 200
+            and "latencies" in tdata
+            and "ttft_ms" in tdata["latencies"]
+            and "counters" in tdata
+            and "caches" in tdata
+            and "overall_cache_hit_rate" in tdata,
+        )
+    )
+
     failed = 0
     for name, ok in results:
         print(f"{'PASS' if ok else 'FAIL'} | {name}")

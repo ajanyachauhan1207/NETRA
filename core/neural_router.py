@@ -5,8 +5,13 @@ Head 2: Multi-step workflow pipeline predictor (ordered 1-4 agent steps).
 Head 3: Risk predictor (read-only vs. side-effect / approval-recommended).
 """
 
+from collections import OrderedDict
 import json
 from pathlib import Path
+import threading
+import time
+
+from core.telemetry import record_cache, record_latency
 
 BRAIN_PATH = Path("memory") / "router_brain.joblib"
 LOG_PATH = Path("logs") / "runs.jsonl"
@@ -22,6 +27,12 @@ CANONICAL_ORDER: tuple[str, ...] = (
 _VALID_AGENTS = set(CANONICAL_ORDER)
 _SENSITIVE_AGENTS = {"code", "deploy"}
 _CACHE = None
+_LOCK = threading.Lock()
+_DECISION_CACHE: OrderedDict[str, tuple[float, dict]] = OrderedDict()
+_DECISION_TTL = 180.0
+_DECISION_MAX = 256
+HIGH_CONFIDENCE = 0.70
+MEDIUM_CONFIDENCE = 0.45
 
 SEED_SAMPLES: list[tuple[str, str]] = [
     # research
@@ -255,7 +266,9 @@ def train_router(extra_samples: list[tuple[str, str]] | None = None) -> dict:
         "tier_cv_accuracy": round(tier_cv, 4),
     }
     joblib.dump(payload, BRAIN_PATH)
-    _CACHE = payload
+    with _LOCK:
+        _CACHE = payload
+        _DECISION_CACHE.clear()
     return {
         "path": str(BRAIN_PATH),
         "samples": len(samples),
@@ -284,19 +297,53 @@ def _load_brain() -> dict:
     return _CACHE
 
 
-def predict_agent(text: str, min_confidence: float = 0.45) -> tuple[str | None, float]:
+def predict_agent(text: str, min_confidence: float = MEDIUM_CONFIDENCE) -> tuple[str | None, float]:
     """Predict the best single agent locally with Head 1."""
     if not text or not text.strip():
         return None, 0.0
+    t0 = time.perf_counter()
     brain = _load_brain()
     pipe = brain["pipeline"]
     probs = pipe.predict_proba([text])[0]
     best_idx = int(probs.argmax())
     conf = float(probs[best_idx])
     agent = str(pipe.classes_[best_idx])
+    record_latency("classification_ms", (time.perf_counter() - t0) * 1000.0)
     if conf >= min_confidence:
         return agent, round(conf, 4)
     return None, round(conf, 4)
+
+
+def classify_with_confidence(text: str) -> dict:
+    """Return cached agent + tier prediction with high/medium/low confidence band."""
+    norm = (text or "").strip().lower()
+    if not norm:
+        return {"agent": None, "confidence": 0.0, "band": "low", "tier": "balanced"}
+    now = time.time()
+    with _LOCK:
+        hit = _DECISION_CACHE.get(norm)
+        if hit is not None and (now - hit[0]) <= _DECISION_TTL:
+            _DECISION_CACHE.move_to_end(norm)
+            record_cache("router", True)
+            return dict(hit[1])
+    record_cache("router", False)
+    t0 = time.perf_counter()
+    brain = _load_brain()
+    probs = brain["pipeline"].predict_proba([text])[0]
+    best_idx = int(probs.argmax())
+    conf = round(float(probs[best_idx]), 4)
+    agent = str(brain["pipeline"].classes_[best_idx])
+    band = "high" if conf >= HIGH_CONFIDENCE else ("medium" if conf >= MEDIUM_CONFIDENCE else "low")
+    tier_probs = brain["tier_pipe"].predict_proba([text])[0]
+    tier_idx = int(tier_probs.argmax())
+    tier = str(brain["tier_pipe"].classes_[tier_idx])
+    record_latency("classification_ms", (time.perf_counter() - t0) * 1000.0)
+    res = {"agent": agent, "confidence": conf, "band": band, "tier": tier}
+    with _LOCK:
+        _DECISION_CACHE[norm] = (now, res)
+        if len(_DECISION_CACHE) > _DECISION_MAX:
+            _DECISION_CACHE.popitem(last=False)
+    return dict(res)
 
 
 def predict_workflow(text: str, threshold: float = 0.65) -> list[dict] | None:

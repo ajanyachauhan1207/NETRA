@@ -108,6 +108,29 @@ export type MetricsSummary = {
   by_agent: Record<string, number>;
 };
 
+export type TelemetryMetric = {
+  count: number;
+  avg_ms: number;
+  p95_ms: number;
+  max_ms: number;
+  last_ms: number;
+};
+
+export type TelemetrySnapshot = {
+  uptime_seconds: number;
+  latencies: Record<string, TelemetryMetric>;
+  counters: {
+    tokens_input: number;
+    tokens_output: number;
+    tokens_total: number;
+    retries_total: number;
+    requests_total: number;
+  };
+  caches: Record<string, { hits: number; misses: number; hit_rate: number }>;
+  overall_cache_hit_rate: number;
+  models_used: Record<string, number>;
+};
+
 export type MemoryHit = {
   chunk_id?: string;
   kind?: string;
@@ -279,6 +302,7 @@ export const netraApi = {
     apiFetch<{ query: string; hits: MemoryHit[] }>(`/memory/search?q=${encodeURIComponent(q)}&k=${k}`),
   getGraph: () => apiFetch<GraphSummary>('/graph'),
   getMetrics: () => apiFetch<MetricsSummary>('/metrics'),
+  getTelemetry: () => apiFetch<TelemetrySnapshot>('/telemetry'),
   getRouterStatus: () => apiFetch<Record<string, unknown>>('/router/status'),
   predictRouter: (task: string) => apiFetch<RouterPrediction>(`/router/predict?task=${encodeURIComponent(task)}`),
   trainRouter: () => apiFetch<Record<string, unknown>>('/router/train', { method: 'POST' }),

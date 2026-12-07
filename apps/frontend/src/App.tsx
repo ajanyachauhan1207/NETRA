@@ -387,6 +387,11 @@ export default function App() {
       let accText = '';
       let srcsRef: SearchSource[] = [];
       let completed = false;
+      let rafId = 0;
+      const flushText = () => {
+        rafId = 0;
+        setResultText(accText);
+      };
       streamCleanupRef.current = streamSearch(rawValue, runTier, depth, {
         onSources: (srcs) => {
           srcsRef = srcs;
@@ -394,11 +399,17 @@ export default function App() {
         },
         onChunk: (delta) => {
           accText += delta;
-          setResultText(accText);
+          if (!rafId) {
+            rafId = window.requestAnimationFrame(flushText);
+          }
         },
         onDone: () => {
           if (completed) return;
           completed = true;
+          if (rafId) {
+            window.cancelAnimationFrame(rafId);
+            rafId = 0;
+          }
           streamCleanupRef.current = null;
           const finalAns = accText || 'No results returned.';
           setResultText(finalAns);
