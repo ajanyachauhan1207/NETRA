@@ -4,6 +4,9 @@ from nic.bandits.contextual_bandit import (
     allowed_arms,
     compute_reward,
     evaluate_offline_bandit,
+    learn_from_validated_outcomes,
+    rollback_policy,
+    save_policy_version,
 )
 
 __all__ = [
@@ -12,4 +15,7 @@ __all__ = [
     "allowed_arms",
     "compute_reward",
     "evaluate_offline_bandit",
+    "learn_from_validated_outcomes",
+    "rollback_policy",
+    "save_policy_version",
 ]

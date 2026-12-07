@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+import time
 from typing import Any
 
 import numpy as np
@@ -193,3 +194,141 @@ def evaluate_offline_bandit(
     eval_dir.mkdir(parents=True, exist_ok=True)
     (eval_dir / "phase7_bandit.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     return report
+
+
+def _bandit_manifest_path(artifacts_dir: Path) -> Path:
+    return artifacts_dir / "bandit_versions" / "manifest.json"
+
+
+def _load_bandit_manifest(artifacts_dir: Path) -> dict[str, Any]:
+    mp = _bandit_manifest_path(artifacts_dir)
+    if mp.is_file():
+        try:
+            return json.loads(mp.read_text(encoding="utf-8"))
+        except json.JSONDecodeError:
+            pass
+    return {"active_version": None, "versions": []}
+
+
+def save_policy_version(
+    bandit: ConstrainedLinUCB,
+    artifacts_dir: Path = Path("model_artifacts"),
+    note: str = "offline_update",
+) -> dict[str, Any]:
+    """Save a versioned LinUCB policy snapshot and promote it to nic_linucb.joblib."""
+    import joblib
+
+    vdir = artifacts_dir / "bandit_versions"
+    vdir.mkdir(parents=True, exist_ok=True)
+    manifest = _load_bandit_manifest(artifacts_dir)
+    ver = f"v{len(manifest['versions']) + 1}"
+    ver_path = vdir / f"linucb_{ver}.joblib"
+    payload = {"version": ver, "A": bandit._A, "b": bandit._b, "counts": bandit._counts, "alpha": bandit.alpha}
+    joblib.dump(payload, ver_path)
+    artifacts_dir.mkdir(parents=True, exist_ok=True)
+    joblib.dump(payload, artifacts_dir / "nic_linucb.joblib")
+
+    entry = {
+        "version": ver,
+        "path": str(ver_path),
+        "total_updates": sum(bandit._counts.values()),
+        "note": note,
+        "created_at": round(time.time(), 2),
+    }
+    manifest["versions"].append(entry)
+    manifest["active_version"] = ver
+    _bandit_manifest_path(artifacts_dir).write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    return entry
+
+
+def rollback_policy(
+    version: str | None = None,
+    artifacts_dir: Path = Path("model_artifacts"),
+) -> dict[str, Any]:
+    """Roll back nic_linucb.joblib to a prior saved policy version."""
+    import joblib
+
+    manifest = _load_bandit_manifest(artifacts_dir)
+    versions = manifest.get("versions") or []
+    if not versions:
+        raise ValueError("No saved bandit policy versions available.")
+    if version:
+        target = next((v for v in versions if v["version"] == version), None)
+    else:
+        active = manifest.get("active_version")
+        prior = [v for v in versions if v["version"] != active]
+        target = prior[-1] if prior else versions[-1]
+    if target is None or not Path(target["path"]).is_file():
+        raise ValueError(f"Bandit policy version not found: {version}")
+    payload = joblib.load(target["path"])
+    joblib.dump(payload, artifacts_dir / "nic_linucb.joblib")
+    manifest["active_version"] = target["version"]
+    _bandit_manifest_path(artifacts_dir).write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    return {"rolled_back_to": target["version"], "total_updates": target.get("total_updates", 0)}
+
+
+def learn_from_validated_outcomes(
+    outcomes_path: Path = Path("logs") / "routing_outcomes.jsonl",
+    artifacts_dir: Path = Path("model_artifacts"),
+) -> dict[str, Any]:
+    """Offline batch update of ConstrainedLinUCB using only verified completed outcomes."""
+    import joblib
+
+    bandit = ConstrainedLinUCB(context_dim=6, alpha=0.20, l2_reg=0.1)
+    active_path = artifacts_dir / "nic_linucb.joblib"
+    if active_path.is_file():
+        data = joblib.load(active_path)
+        bandit._A = data.get("A", bandit._A)
+        bandit._b = data.get("b", bandit._b)
+        bandit._counts = data.get("counts", bandit._counts)
+
+    if not outcomes_path.is_file():
+        return {"updated": 0, "rejected": 0, "reason": "no_outcomes_file"}
+
+    updated = rejected = 0
+    for line in outcomes_path.read_text(encoding="utf-8", errors="ignore").splitlines():
+        if not line.strip():
+            continue
+        try:
+            rec = json.loads(line)
+        except json.JSONDecodeError:
+            rejected += 1
+            continue
+        tier = str(rec.get("selected_model") or "")
+        q = rec.get("quality_score")
+        if (
+            rec.get("status") != "completed"
+            or int(rec.get("retries") or 0) > 0
+            or tier not in ("fast", "balanced", "pro")
+            or (q is not None and float(q) < 0.7)
+        ):
+            rejected += 1
+            continue
+        srch = "targeted" if float(rec.get("search_ms") or 0.0) > 0 else "none"
+        arm_key = f"{tier}:{srch}"
+        if arm_key not in bandit._A:
+            arm_key = f"{tier}:targeted"
+        if arm_key not in bandit._A:
+            rejected += 1
+            continue
+        comp = "high" if tier == "pro" else ("low" if tier == "fast" else "medium")
+        ctx = ConstrainedLinUCB.build_context(
+            complexity=comp,
+            needs_search=(srch != "none"),
+            needs_memory=False,
+            char_len=len(str(rec.get("task") or "")),
+            confidence=float(rec.get("confidence") or 0.75),
+        )
+        rew = compute_reward(
+            quality=float(q) if q is not None else 0.85,
+            latency_ms=float(rec.get("total_latency_ms") or 1000.0),
+            tokens=int(rec.get("tokens") or 400),
+            failed=False,
+        )
+        bandit.update(arm_key, ctx, rew)
+        updated += 1
+
+    if updated > 0:
+        ver_info = save_policy_version(bandit, artifacts_dir=artifacts_dir, note=f"validated_outcomes:{updated}")
+        return {"updated": updated, "rejected": rejected, "version": ver_info["version"]}
+    return {"updated": 0, "rejected": rejected}

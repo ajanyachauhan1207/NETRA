@@ -3,7 +3,15 @@
 import tempfile
 from pathlib import Path
 
-from nic.bandits import ConstrainedLinUCB, allowed_arms, compute_reward, evaluate_offline_bandit
+from nic.bandits import (
+    ConstrainedLinUCB,
+    allowed_arms,
+    compute_reward,
+    evaluate_offline_bandit,
+    learn_from_validated_outcomes,
+    rollback_policy,
+    save_policy_version,
+)
 
 
 def main() -> None:
@@ -30,6 +38,30 @@ def main() -> None:
             (
                 "ConstrainedLinUCB beats static balanced/targeted baseline offline",
                 rep["linucb_last50_avg_reward"] >= rep["static_balanced_avg_reward"],
+            )
+        )
+
+    # 4. Validated-only outcome ingestion + policy versioning & rollback
+    import json
+    with tempfile.TemporaryDirectory() as tmp:
+        art = Path(tmp) / "art"
+        out_file = Path(tmp) / "outcomes.jsonl"
+        b0 = ConstrainedLinUCB()
+        v1 = save_policy_version(b0, artifacts_dir=art, note="init")
+        out_file.write_text(
+            json.dumps({"task": "good run", "selected_model": "fast", "status": "completed", "retries": 0, "quality_score": 0.9, "total_latency_ms": 400, "tokens": 150}) + "\n"
+            + json.dumps({"task": "failed run", "selected_model": "fast", "status": "failed", "retries": 2, "quality_score": 0.2}) + "\n"
+            + json.dumps({"task": "low quality", "selected_model": "balanced", "status": "completed", "retries": 0, "quality_score": 0.3}) + "\n",
+            encoding="utf-8",
+        )
+        res_learn = learn_from_validated_outcomes(outcomes_path=out_file, artifacts_dir=art)
+        rb = rollback_policy(v1["version"], artifacts_dir=art)
+        results.append(
+            (
+                "learn_from_validated_outcomes updates only verified runs & rollback restores v1",
+                res_learn["updated"] == 1
+                and res_learn["rejected"] == 2
+                and rb["rolled_back_to"] == v1["version"],
             )
         )
 
