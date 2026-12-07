@@ -1,0 +1,44 @@
+{
+  "test_samples": 19,
+  "keyword_fallback": {
+    "accuracy": 0.7368,
+    "macro_f1": 0.751,
+    "ms_per_sample": 0.0096
+  },
+  "legacy_tfidf_mlp": {
+    "accuracy": 0.6316,
+    "macro_f1": 0.5896,
+    "ece": 0.1682,
+    "brier": 0.421,
+    "ms_per_sample": 0.3661
+  },
+  "lightgbm_baseline": {
+    "accuracy": 0.6842,
+    "macro_f1": 0.6018,
+    "tier_accuracy": 0.6842,
+    "ms_per_sample": 0.923
+  },
+  "nic_pytorch_multitask": {
+    "accuracy": 0.7895,
+    "macro_f1": 0.7209,
+    "tier_accuracy": 0.8421,
+    "search_accuracy": 0.8947,
+    "ece": 0.0854,
+    "brier": 0.2755,
+    "forward_ms_per_sample": 0.8282
+  },
+  "constrained_linucb": {
+    "episodes": 350,
+    "linucb_avg_reward": 0.7876,
+    "linucb_last50_avg_reward": 0.7965,
+    "static_balanced_avg_reward": 0.784,
+    "arm_counts": {
+      "fast:none": 100,
+      "fast:targeted": 62,
+      "balanced:none": 59,
+      "balanced:targeted": 84,
+      "pro:targeted": 25,
+      "pro:deep": 20
+    }
+  }
+}
