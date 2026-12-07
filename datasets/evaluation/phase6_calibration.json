@@ -1,0 +1,39 @@
+{
+  "temperature": 0.6229,
+  "raw_test_ece": 0.0854,
+  "calibrated_test_ece": 0.1484,
+  "raw_test_brier": 0.2755,
+  "calibrated_test_brier": 0.3057,
+  "reliability_bins": [
+    {
+      "bin": "0.0-0.2",
+      "count": 0,
+      "avg_confidence": 0.0,
+      "avg_accuracy": 0.0
+    },
+    {
+      "bin": "0.2-0.4",
+      "count": 0,
+      "avg_confidence": 0.0,
+      "avg_accuracy": 0.0
+    },
+    {
+      "bin": "0.4-0.6",
+      "count": 1,
+      "avg_confidence": 0.4487,
+      "avg_accuracy": 0.0
+    },
+    {
+      "bin": "0.6-0.8",
+      "count": 1,
+      "avg_confidence": 0.7374,
+      "avg_accuracy": 0.0
+    },
+    {
+      "bin": "0.8-1.0",
+      "count": 17,
+      "avg_confidence": 0.9785,
+      "avg_accuracy": 0.8824
+    }
+  ]
+}
