@@ -84,6 +84,34 @@ def masked_smooth_l1(pred: torch.Tensor, target: torch.Tensor, mask: torch.Tenso
     return per_item.sum() / mask.sum().clamp(min=1.0)
 
 
+class FocalLoss(nn.Module):
+    """Multi-class Focal Loss with optional smoothed class weights."""
+
+    def __init__(self, gamma: float = 1.5, weight: torch.Tensor | None = None) -> None:
+        super().__init__()
+        self.gamma = gamma
+        self.weight = weight
+
+    def forward(self, logits: torch.Tensor, targets: torch.Tensor) -> torch.Tensor:
+        ce = nn.functional.cross_entropy(logits, targets, weight=self.weight, reduction="none")
+        pt = torch.exp(-ce)
+        return (((1.0 - pt) ** self.gamma) * ce).mean()
+
+
+def _smoothed_class_weights(targets: torch.Tensor, num_classes: int, device: torch.device) -> torch.Tensor:
+    counts = torch.bincount(targets, minlength=num_classes).float().clamp(min=1.0)
+    total = float(targets.numel())
+    raw = torch.sqrt(total / (num_classes * counts))
+    normed = raw / raw.mean().clamp(min=1e-6)
+    return normed.clamp(min=0.5, max=2.5).to(device)
+
+
+def _multi_pos_weight(multi_y: torch.Tensor, device: torch.device) -> torch.Tensor:
+    pos = multi_y.sum(dim=0).clamp(min=1.0)
+    neg = (multi_y.shape[0] - pos).clamp(min=1.0)
+    return torch.sqrt(neg / pos).clamp(min=1.0, max=4.0).to(device)
+
+
 def _load_jsonl(path: Path) -> list[dict[str, Any]]:
     return [json.loads(l) for l in path.read_text(encoding="utf-8").splitlines() if l.strip()]
 
@@ -140,18 +168,41 @@ def _encode_targets(
     }
 
 
-def _compute_loss(out: dict[str, torch.Tensor], y: dict[str, torch.Tensor]) -> torch.Tensor:
-    ce = nn.CrossEntropyLoss()
+def _compute_loss(
+    out: dict[str, torch.Tensor],
+    y: dict[str, torch.Tensor],
+    loss_mode: str = "weighted_ce",
+    class_weights: dict[str, torch.Tensor] | None = None,
+    multi_pw: torch.Tensor | None = None,
+) -> torch.Tensor:
+    if loss_mode == "focal" and class_weights is not None:
+        ce_ag = FocalLoss(1.5, class_weights.get("agent"))
+        ce_in = FocalLoss(1.5, class_weights.get("intent"))
+        ce_tr = FocalLoss(1.5, class_weights.get("tier"))
+        ce_sr = FocalLoss(1.5, class_weights.get("search"))
+        ce_ex = FocalLoss(1.5, class_weights.get("exec_mode"))
+        ce_cp = FocalLoss(1.5, class_weights.get("complexity"))
+    elif loss_mode == "weighted_ce" and class_weights is not None:
+        ce_ag = nn.CrossEntropyLoss(weight=class_weights.get("agent"))
+        ce_in = nn.CrossEntropyLoss(weight=class_weights.get("intent"))
+        ce_tr = nn.CrossEntropyLoss(weight=class_weights.get("tier"))
+        ce_sr = nn.CrossEntropyLoss(weight=class_weights.get("search"))
+        ce_ex = nn.CrossEntropyLoss(weight=class_weights.get("exec_mode"))
+        ce_cp = nn.CrossEntropyLoss(weight=class_weights.get("complexity"))
+    else:
+        ce_ag = ce_in = ce_tr = ce_sr = ce_ex = ce_cp = nn.CrossEntropyLoss()
+
+    bce_multi = nn.BCEWithLogitsLoss(pos_weight=multi_pw) if (loss_mode != "unweighted" and multi_pw is not None) else nn.BCEWithLogitsLoss()
     bce = nn.BCEWithLogitsLoss()
     return (
-        1.2 * ce(out["agent"], y["agent"])
-        + 0.7 * ce(out["intent"], y["intent"])
-        + 0.9 * bce(out["multi_agent"], y["multi_agent"])
-        + 0.8 * ce(out["tier"], y["tier"])
-        + 0.8 * ce(out["search"], y["search"])
+        1.2 * ce_ag(out["agent"], y["agent"])
+        + 0.7 * ce_in(out["intent"], y["intent"])
+        + 0.9 * bce_multi(out["multi_agent"], y["multi_agent"])
+        + 0.8 * ce_tr(out["tier"], y["tier"])
+        + 0.8 * ce_sr(out["search"], y["search"])
         + 0.5 * bce(out["memory"], y["memory"])
-        + 0.6 * ce(out["exec_mode"], y["exec_mode"])
-        + 0.7 * ce(out["complexity"], y["complexity"])
+        + 0.6 * ce_ex(out["exec_mode"], y["exec_mode"])
+        + 0.7 * ce_cp(out["complexity"], y["complexity"])
         + 0.3 * masked_smooth_l1(out["latency"], y["latency"], y["latency_mask"])
         + 0.3 * masked_smooth_l1(out["tokens"], y["tokens"], y["tokens_mask"])
         + 0.3 * masked_smooth_l1(out["quality"], y["quality"], y["quality_mask"])
@@ -164,6 +215,8 @@ def train_and_evaluate_multitask(
     encoder: SemanticEncoder | None = None,
     epochs: int = 120,
     patience: int = 18,
+    loss_mode: str = "weighted_ce",
+    save_checkpoint: bool = True,
 ) -> dict[str, Any]:
     """Train MultiTaskNICNet with AdamW + early stopping and evaluate on held-out test split."""
     from sklearn.metrics import accuracy_score, f1_score
@@ -189,6 +242,16 @@ def train_and_evaluate_multitask(
     y_val = _encode_targets(val_rows, intent_vocab, device)
     y_te = _encode_targets(test_rows, intent_vocab, device)
 
+    class_weights = {
+        "agent": _smoothed_class_weights(y_tr["agent"], len(CANONICAL_ORDER), device),
+        "intent": _smoothed_class_weights(y_tr["intent"], max(2, len(intent_vocab)), device),
+        "tier": _smoothed_class_weights(y_tr["tier"], len(TIERS), device),
+        "search": _smoothed_class_weights(y_tr["search"], len(SEARCH_MODES), device),
+        "exec_mode": _smoothed_class_weights(y_tr["exec_mode"], len(EXEC_MODES), device),
+        "complexity": _smoothed_class_weights(y_tr["complexity"], len(COMPLEXITIES), device),
+    }
+    multi_pw = _multi_pos_weight(y_tr["multi_agent"], device)
+
     model = MultiTaskNICNet(in_dim=X_tr.shape[1], num_intents=len(intent_vocab)).to(device)
     opt = torch.optim.AdamW(model.parameters(), lr=2e-3, weight_decay=1e-2)
 
@@ -200,13 +263,13 @@ def train_and_evaluate_multitask(
     for _ in range(epochs):
         model.train()
         opt.zero_grad()
-        loss = _compute_loss(model(X_tr), y_tr)
+        loss = _compute_loss(model(X_tr), y_tr, loss_mode=loss_mode, class_weights=class_weights, multi_pw=multi_pw)
         loss.backward()
         opt.step()
 
         model.eval()
         with torch.no_grad():
-            v_loss = float(_compute_loss(model(X_val), y_val).item())
+            v_loss = float(_compute_loss(model(X_val), y_val, loss_mode=loss_mode, class_weights=class_weights, multi_pw=multi_pw).item())
         if v_loss < best_val_loss - 1e-4:
             best_val_loss = v_loss
             best_state = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
@@ -228,12 +291,16 @@ def train_and_evaluate_multitask(
         ms_per = round(((time.perf_counter() - t0) * 1000.0) / max(1, len(rows)), 4)
         pred_ag = out["agent"].argmax(dim=-1).cpu().numpy()
         true_ag = y["agent"].cpu().numpy()
+        pred_in = out["intent"].argmax(dim=-1).cpu().numpy()
+        true_in = y["intent"].cpu().numpy()
         pred_tier = out["tier"].argmax(dim=-1).cpu().numpy()
         true_tier = y["tier"].cpu().numpy()
         pred_srch = out["search"].argmax(dim=-1).cpu().numpy()
         true_srch = y["search"].cpu().numpy()
         pred_comp = out["complexity"].argmax(dim=-1).cpu().numpy()
         true_comp = y["complexity"].cpu().numpy()
+        pred_exec = out["exec_mode"].argmax(dim=-1).cpu().numpy()
+        true_exec = y["exec_mode"].cpu().numpy()
         pred_multi = (torch.sigmoid(out["multi_agent"]) >= 0.5).int().cpu().numpy()
         true_multi = y["multi_agent"].int().cpu().numpy()
         return {
@@ -241,29 +308,34 @@ def train_and_evaluate_multitask(
             "forward_ms_per_sample": ms_per,
             "agent_accuracy": round(float(accuracy_score(true_ag, pred_ag)), 4),
             "agent_macro_f1": round(float(f1_score(true_ag, pred_ag, average="macro", zero_division=0)), 4),
+            "intent_accuracy": round(float(accuracy_score(true_in, pred_in)), 4),
             "multi_agent_micro_f1": round(float(f1_score(true_multi, pred_multi, average="micro", zero_division=0)), 4),
             "tier_accuracy": round(float(accuracy_score(true_tier, pred_tier)), 4),
             "search_accuracy": round(float(accuracy_score(true_srch, pred_srch)), 4),
+            "exec_mode_accuracy": round(float(accuracy_score(true_exec, pred_exec)), 4),
             "complexity_accuracy": round(float(accuracy_score(true_comp, pred_comp)), 4),
         }
 
     val_metrics = _eval_split(X_val, y_val, val_rows)
     test_metrics = _eval_split(X_te, y_te, test_rows)
 
-    artifacts_dir.mkdir(parents=True, exist_ok=True)
     ckpt_path = artifacts_dir / "nic_multitask.pt"
-    torch.save(
-        {
-            "state_dict": model.state_dict(),
-            "in_dim": int(X_tr.shape[1]),
-            "intent_vocab": intent_vocab,
-            "encoder_backend": meta["backend"],
-            "model_name": enc.model_name,
-        },
-        ckpt_path,
-    )
+    if save_checkpoint:
+        artifacts_dir.mkdir(parents=True, exist_ok=True)
+        torch.save(
+            {
+                "state_dict": model.state_dict(),
+                "in_dim": int(X_tr.shape[1]),
+                "intent_vocab": intent_vocab,
+                "encoder_backend": meta["backend"],
+                "model_name": enc.model_name,
+                "loss_mode": loss_mode,
+            },
+            ckpt_path,
+        )
 
     report = {
+        "loss_mode": loss_mode,
         "backend": meta["backend"],
         "device": str(device),
         "fit_ms": fit_ms,
@@ -272,10 +344,50 @@ def train_and_evaluate_multitask(
         "test": test_metrics,
         "checkpoint": str(ckpt_path),
     }
+    if save_checkpoint:
+        eval_dir = datasets_dir / "evaluation"
+        eval_dir.mkdir(parents=True, exist_ok=True)
+        (eval_dir / "phase4_multitask.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
+    return report
+
+
+def run_imbalance_ablation(
+    datasets_dir: Path = Path("datasets"),
+    artifacts_dir: Path = Path("model_artifacts"),
+    encoder: SemanticEncoder | None = None,
+) -> dict[str, Any]:
+    """Compare unweighted vs weighted_ce vs focal loss and promote the best val model."""
+    enc = encoder or get_semantic_encoder()
+    results = {}
+    best_mode = "weighted_ce"
+    best_score = -1.0
+    for mode in ("unweighted", "weighted_ce", "focal"):
+        rep = train_and_evaluate_multitask(
+            datasets_dir=datasets_dir,
+            artifacts_dir=artifacts_dir,
+            encoder=enc,
+            loss_mode=mode,
+            save_checkpoint=False,
+        )
+        results[mode] = rep
+        v = rep["val"]
+        score = v["agent_macro_f1"] + 0.3 * v["multi_agent_micro_f1"] + 0.3 * v["tier_accuracy"]
+        if score > best_score:
+            best_score = score
+            best_mode = mode
+
+    winner = train_and_evaluate_multitask(
+        datasets_dir=datasets_dir,
+        artifacts_dir=artifacts_dir,
+        encoder=enc,
+        loss_mode=best_mode,
+        save_checkpoint=True,
+    )
+    out = {"selected_loss_mode": best_mode, "ablation": results, "winner": winner}
     eval_dir = datasets_dir / "evaluation"
     eval_dir.mkdir(parents=True, exist_ok=True)
-    (eval_dir / "phase4_multitask.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
-    return report
+    (eval_dir / "nic2_phase2_ablation.json").write_text(json.dumps(out, indent=2), encoding="utf-8")
+    return out
 
 
 def predict_multitask(

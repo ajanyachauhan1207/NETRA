@@ -1,27 +1,32 @@
 {
+  "loss_mode": "weighted_ce",
   "backend": "sentence_transformer",
   "device": "cpu",
-  "fit_ms": 1643.66,
-  "best_val_loss": 2.8731,
+  "fit_ms": 1496.0,
+  "best_val_loss": 7.0231,
   "val": {
-    "samples": 18,
-    "forward_ms_per_sample": 0.0634,
-    "agent_accuracy": 0.9444,
-    "agent_macro_f1": 0.9429,
-    "multi_agent_micro_f1": 0.8095,
-    "tier_accuracy": 0.7778,
-    "search_accuracy": 0.8889,
-    "complexity_accuracy": 0.7778
+    "samples": 28,
+    "forward_ms_per_sample": 0.0279,
+    "agent_accuracy": 0.9643,
+    "agent_macro_f1": 0.9637,
+    "intent_accuracy": 0.9286,
+    "multi_agent_micro_f1": 0.9123,
+    "tier_accuracy": 0.75,
+    "search_accuracy": 0.8214,
+    "exec_mode_accuracy": 0.9286,
+    "complexity_accuracy": 0.7857
   },
   "test": {
-    "samples": 19,
-    "forward_ms_per_sample": 0.1066,
-    "agent_accuracy": 0.7895,
-    "agent_macro_f1": 0.7209,
-    "multi_agent_micro_f1": 0.75,
-    "tier_accuracy": 0.8421,
-    "search_accuracy": 0.8947,
-    "complexity_accuracy": 0.7368
+    "samples": 47,
+    "forward_ms_per_sample": 0.0369,
+    "agent_accuracy": 0.8936,
+    "agent_macro_f1": 0.8867,
+    "intent_accuracy": 0.7872,
+    "multi_agent_micro_f1": 0.9,
+    "tier_accuracy": 0.766,
+    "search_accuracy": 0.9149,
+    "exec_mode_accuracy": 0.7872,
+    "complexity_accuracy": 0.7234
   },
   "checkpoint": "model_artifacts\\nic_multitask.pt"
 }
