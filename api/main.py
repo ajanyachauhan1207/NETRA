@@ -25,7 +25,15 @@ from core.knowledge_graph import summary as graph_summary
 from core.memory import search as memory_search, stats_dict as memory_stats
 from core.llm import ask
 from core.migrations import migration_status, run_migrations
-from core.neural_router import brain_status, predict_all, predict_risk, train_from_logs
+from core.neural_router import (
+    brain_status,
+    list_router_versions,
+    predict_all,
+    predict_risk,
+    rollback_router,
+    train_from_logs,
+)
+from core.router_outcomes import outcome_summary, record_feedback
 from core.models import (
     ApprovalDecision,
     ApprovalRequest,
@@ -170,8 +178,42 @@ def router_train() -> dict:
 
 @app.get("/router/predict", dependencies=[Depends(_require_viewer)])
 def router_predict(task: str = "") -> dict:
-    """Inspect all 3 Neural Orchestrator heads (agent, workflow, risk) for a prompt."""
+    """Inspect all Neural Intelligence Engine predictions for a prompt."""
     return predict_all(task)
+
+
+@app.get("/router/versions", dependencies=[Depends(_require_viewer)])
+def router_versions() -> dict:
+    """List saved neural router versions and validation comparison metrics."""
+    return list_router_versions()
+
+
+@app.post("/router/rollback", dependencies=[Depends(_require_admin)])
+def router_rollback(version: str | None = None) -> dict:
+    """Roll back the active neural router to a previous validated version."""
+    try:
+        return rollback_router(version=version)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+class RouterFeedbackRequest(BaseModel):
+    task_prefix: str
+    quality_score: float
+    feedback: str = ""
+
+
+@app.post("/router/feedback", dependencies=[Depends(_require_viewer)])
+def router_feedback(body: RouterFeedbackRequest) -> dict:
+    """Attach user feedback / quality score to a recent routing outcome."""
+    ok = record_feedback(body.task_prefix, body.quality_score, body.feedback)
+    return {"recorded": ok}
+
+
+@app.get("/router/outcomes", dependencies=[Depends(_require_viewer)])
+def router_outcomes() -> dict:
+    """Return aggregated routing outcomes and quality metrics."""
+    return outcome_summary()
 
 
 @app.get("/memory/stats", dependencies=[Depends(_require_viewer)])
@@ -251,8 +293,11 @@ async def search_engine_stream(body: SearchRequest, request: Request):
 
 @app.get("/telemetry", dependencies=[Depends(_require_viewer)])
 def telemetry() -> dict:
-    """Live performance telemetry: latencies, TTFT, token usage, retries, and cache hit rates."""
-    return telemetry_snapshot()
+    """Live performance telemetry: latencies, TTFT, token usage, retries, cache & router stats."""
+    snap = telemetry_snapshot()
+    snap["router_outcomes"] = outcome_summary()
+    snap["router_model"] = brain_status()
+    return snap
 
 
 @app.get("/search", dependencies=[Depends(_require_viewer)])

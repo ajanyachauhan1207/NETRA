@@ -13,9 +13,10 @@ from agents.security import run as run_security
 from agents.vision import run as run_vision
 from core.llm import ask
 from core.models import AgentName, TaskResponse, TaskState
-from core.neural_router import classify_with_confidence, predict_tier
+from core.neural_router import classify_with_confidence, predict_execution_strategy, predict_tier
 from core.plugins import get_plugin_module, match_plugin_keyword
-from core.telemetry import record_latency
+from core.router_outcomes import record_outcome
+from core.telemetry import record_latency, record_router_decision
 
 _VALID: tuple[str, ...] = (
     "research",
@@ -110,18 +111,22 @@ def _keyword_route(text: str) -> str:
 
 def choose_agent(state: TaskState) -> AgentName:
     """Tiered routing: high-conf neural -> direct; medium -> keyword tie-break; low -> LLM."""
+    tier_pred = state.tier or "balanced"
     try:
         cls = classify_with_confidence(state.task)
         neural_agent = cls.get("agent")
         conf = float(cls.get("confidence") or 0.0)
         band = cls.get("band", "low")
+        tier_pred = cls.get("tier") or tier_pred
         if neural_agent in _VALID:
             if band == "high":
+                record_router_decision(neural_agent, tier_pred, band, "high_direct")
                 print(f"[router] neural high ({conf:.2f}) -> {neural_agent}")
                 return neural_agent  # type: ignore[return-value]
             if band == "medium":
                 kw = _keyword_route(state.task.lower())
                 chosen = kw if kw != "research" and kw != neural_agent and kw in _VALID else neural_agent
+                record_router_decision(chosen, tier_pred, band, "medium_tiebreak")
                 print(f"[router] neural medium ({conf:.2f}, kw={kw}) -> {chosen}")
                 return chosen  # type: ignore[return-value]
     except Exception:
@@ -129,9 +134,11 @@ def choose_agent(state: TaskState) -> AgentName:
     answer = ask(_ROUTER_PROMPT.format(task=state.task), tier="fast")
     answer = answer.strip().lower().strip(".'\"` \n")
     if answer in _VALID:
+        record_router_decision(answer, tier_pred, "low", "low_llm")
         print(f"[router] llm -> {answer}")
         return answer  # type: ignore[return-value]
     fallback = _keyword_route(state.task.lower())
+    record_router_decision(fallback, tier_pred, "low", "keyword")
     print(f"[router] keyword fallback -> {fallback}")
     return fallback  # type: ignore[return-value]
 
@@ -176,12 +183,12 @@ orchestrator = build_graph()
 def run_task(task: str, require_approval: bool = False, tier: str | None = None) -> TaskResponse:
     """Run a task through the orchestrator (or a matched plugin) and return the API model."""
     t_start = time.perf_counter()
-    chosen_tier = tier
-    if chosen_tier is None:
-        try:
-            chosen_tier = classify_with_confidence(task).get("tier") or predict_tier(task)["tier"]
-        except Exception:
-            chosen_tier = "balanced"
+    strat = {}
+    try:
+        strat = predict_execution_strategy(task)
+    except Exception:
+        pass
+    chosen_tier = tier or strat.get("tier") or "balanced"
     plugin_hit = match_plugin_keyword(task)
     if plugin_hit:
         pmod = get_plugin_module(plugin_hit)
@@ -194,7 +201,19 @@ def run_task(task: str, require_approval: bool = False, tier: str | None = None)
                     tier=chosen_tier,
                 )
             )
-            record_latency("agent_ms", (time.perf_counter() - t_start) * 1000.0)
+            elapsed_ms = (time.perf_counter() - t_start) * 1000.0
+            record_latency("agent_ms", elapsed_ms)
+            record_outcome(
+                task=task,
+                category=strat.get("intent", "plugin"),
+                selected_model=chosen_tier,
+                selected_agent=plugin_hit,
+                strategy="plugin",
+                confidence=float(strat.get("confidence") or 1.0),
+                total_latency_ms=elapsed_ms,
+                agent_ms=elapsed_ms,
+                status=out.get("status", "completed"),
+            )
             return TaskResponse(
                 task=task,
                 agent=plugin_hit,
@@ -205,10 +224,22 @@ def run_task(task: str, require_approval: bool = False, tier: str | None = None)
     final = orchestrator.invoke(
         TaskState(task=task, require_approval=require_approval, tier=chosen_tier)
     )
-    record_latency("agent_ms", (time.perf_counter() - t_start) * 1000.0)
+    elapsed_ms = (time.perf_counter() - t_start) * 1000.0
+    record_latency("agent_ms", elapsed_ms)
     state = final if isinstance(final, TaskState) else TaskState.model_validate(final)
     if state.agent is None:
         raise RuntimeError("Orchestrator finished without choosing an agent.")
+    record_outcome(
+        task=task,
+        category=strat.get("intent", "unknown"),
+        selected_model=chosen_tier,
+        selected_agent=state.agent,
+        strategy=f"band:{strat.get('band', 'unknown')}",
+        confidence=float(strat.get("confidence") or 0.0),
+        total_latency_ms=elapsed_ms,
+        agent_ms=elapsed_ms,
+        status=state.status,
+    )
     return TaskResponse(
         task=state.task,
         agent=state.agent,

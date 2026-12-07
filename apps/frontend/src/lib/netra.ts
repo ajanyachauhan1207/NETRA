@@ -129,6 +129,25 @@ export type TelemetrySnapshot = {
   caches: Record<string, { hits: number; misses: number; hit_rate: number }>;
   overall_cache_hit_rate: number;
   models_used: Record<string, number>;
+  router?: {
+    agents: Record<string, number>;
+    tiers: Record<string, number>;
+    fallbacks: Record<string, number>;
+    confidence_bands: Record<string, number>;
+  };
+  router_model?: {
+    trained: boolean;
+    version?: string;
+    cv_accuracy?: number;
+    cv_f1?: number;
+    ece?: number;
+  };
+  router_outcomes?: {
+    count: number;
+    avg_latency_ms: number;
+    success_rate: number;
+    quality_avg: number | null;
+  };
 };
 
 export type MemoryHit = {

@@ -194,6 +194,9 @@ export function SettingsModal({ open, onClose, onSaved }: Props) {
               <div>Tokens: <b>{telemetry.counters.tokens_total}</b></div>
               <div>Retries: <b>{telemetry.counters.retries_total}</b></div>
               <div>Cache Hit: <b>{Math.round(telemetry.overall_cache_hit_rate * 100)}%</b></div>
+              <div>Router Ver: <b>{telemetry.router_model?.version ?? 'v1'}</b></div>
+              <div>Router F1: <b>{telemetry.router_model?.cv_f1 ?? 0}</b></div>
+              <div>Router ECE: <b>{telemetry.router_model?.ece ?? 0}</b></div>
             </div>
           ) : (
             <div style={{ fontSize: 12, opacity: 0.7, marginTop: 6 }}>No telemetry samples yet.</div>

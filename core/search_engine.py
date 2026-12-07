@@ -58,6 +58,16 @@ def resolve_search_mode(query: str, mode: str = "auto", depth: str = "balanced")
         return "none"
     if depth == "detailed":
         return "deep"
+    try:
+        from core.neural_router import predict_execution_strategy
+
+        strat = predict_execution_strategy(q)
+        if not strat.get("needs_search", True) and strat.get("complexity") == "low":
+            return "none"
+        if strat.get("complexity") == "high" and strat.get("needs_search"):
+            return "deep"
+    except Exception:
+        pass
     return "targeted"
 
 

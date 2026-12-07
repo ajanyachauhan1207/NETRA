@@ -78,6 +78,30 @@ def main() -> None:
             results.append(("reports risk & tier CV accuracy", trained["risk_cv_accuracy"] >= 0.7 and trained["tier_cv_accuracy"] >= 0.65))
             pred_api = router_predict("extract the error from screenshot.png and debug the python code")
             results.append(("GET /router/predict returns all 4 heads", {"agent", "workflow", "risk", "tier"} <= set(pred_api)))
+            results.append(
+                (
+                    "multi-task strategy includes intent, complexity, search, memory, multi_agent",
+                    {"intent", "complexity", "needs_search", "needs_memory", "multi_agent"} <= set(pred_api),
+                )
+            )
+            results.append(
+                (
+                    "validation metrics include precision, recall, f1, ece",
+                    {"cv_precision", "cv_recall", "cv_f1", "ece"} <= set(trained),
+                )
+            )
+            # Versioning & rollback check
+            trained_v2 = neural_router.train_router(force=True)
+            vers = neural_router.list_router_versions()
+            rb = neural_router.rollback_router(trained["version"])
+            results.append(
+                (
+                    "versioning & rollback restores v1",
+                    len(vers.get("versions", [])) >= 2
+                    and trained_v2.get("version") != trained.get("version")
+                    and rb.get("rolled_back_to") == trained.get("version"),
+                )
+            )
         finally:
             neural_router.BRAIN_PATH = orig_path
             neural_router.LOG_PATH = orig_log

@@ -33,6 +33,12 @@ _CACHE_STATS: dict[str, dict[str, int]] = {
 }
 
 _MODELS_USED: dict[str, int] = {}
+_ROUTER_STATS: dict[str, dict[str, int]] = {
+    "agents": {},
+    "tiers": {},
+    "fallbacks": {"high_direct": 0, "medium_tiebreak": 0, "low_llm": 0, "keyword": 0},
+    "confidence_bands": {"high": 0, "medium": 0, "low": 0},
+}
 _STARTED_AT = time.time()
 
 
@@ -78,6 +84,24 @@ def record_cache(cache_name: str, hit: bool) -> None:
         bucket["hits" if hit else "misses"] += 1
 
 
+def record_router_decision(
+    agent: str,
+    tier: str,
+    band: str,
+    route_source: str,
+) -> None:
+    """Record neural router agent, tier, confidence band, and fallback usage."""
+    with _LOCK:
+        if agent:
+            _ROUTER_STATS["agents"][agent] = _ROUTER_STATS["agents"].get(agent, 0) + 1
+        if tier:
+            _ROUTER_STATS["tiers"][tier] = _ROUTER_STATS["tiers"].get(tier, 0) + 1
+        if band in _ROUTER_STATS["confidence_bands"]:
+            _ROUTER_STATS["confidence_bands"][band] += 1
+        if route_source in _ROUTER_STATS["fallbacks"]:
+            _ROUTER_STATS["fallbacks"][route_source] += 1
+
+
 def _summarize(samples: list[float]) -> dict[str, float | int]:
     if not samples:
         return {"count": 0, "avg_ms": 0.0, "p95_ms": 0.0, "max_ms": 0.0, "last_ms": 0.0}
@@ -118,6 +142,7 @@ def snapshot() -> dict[str, Any]:
             "caches": caches,
             "overall_cache_hit_rate": round(total_hits / tot_all, 4) if tot_all else 0.0,
             "models_used": dict(_MODELS_USED),
+            "router": {k: dict(v) for k, v in _ROUTER_STATS.items()},
         }
 
 
@@ -132,3 +157,9 @@ def reset() -> None:
             st["hits"] = 0
             st["misses"] = 0
         _MODELS_USED.clear()
+        _ROUTER_STATS["agents"].clear()
+        _ROUTER_STATS["tiers"].clear()
+        for k in _ROUTER_STATS["fallbacks"]:
+            _ROUTER_STATS["fallbacks"][k] = 0
+        for k in _ROUTER_STATS["confidence_bands"]:
+            _ROUTER_STATS["confidence_bands"][k] = 0

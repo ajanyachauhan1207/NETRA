@@ -181,20 +181,120 @@ def _target_tier(text: str, agents: list[str]) -> str:
     return "balanced"
 
 
-def train_router(extra_samples: list[tuple[str, str]] | None = None) -> dict:
-    """Train all 4 heads of the Neural Orchestrator and save to memory/router_brain.joblib."""
+def _target_search(text: str, agents: list[str]) -> int:
+    low = text.lower()
+    if "research" in agents or any(w in low for w in ("search", "recent", "latest", "compare", "papers", "who invented", "documentation", "best practices")):
+        return 1
+    return 0
+
+
+def _target_memory(text: str, agents: list[str]) -> int:
+    low = text.lower()
+    if any(w in low for w in ("memory", "past", "previous", "history", "logs", "runs.jsonl", "project", "repository", "repo")):
+        return 1
+    return 0
+
+
+def _target_complexity(text: str, agents: list[str]) -> str:
+    low = text.lower()
+    if len(agents) >= 2 or any(w in low for w in ("tune", "pipeline", "architecture", "production", "multi", "forecast", "audit")):
+        return "high"
+    if any(w in low for w in ("what is", "who invented", "list ", "explain ", "health", "simple")):
+        return "low"
+    return "medium"
+
+
+def _target_intent(text: str, agents: list[str]) -> str:
+    if len(agents) >= 2:
+        return "multi_step_workflow"
+    mapping = {
+        "research": "web_research",
+        "code": "coding",
+        "data": "data_analysis",
+        "ml": "ml_modeling",
+        "vision": "vision_ocr",
+        "deploy": "ops_deploy",
+        "security": "security_audit",
+    }
+    return mapping.get(agents[0] if agents else "research", "simple_qa")
+
+
+def _clean_dedupe_samples(samples: list[tuple[str, str]]) -> list[tuple[str, str]]:
+    """Remove duplicates, empty, or noisy examples while preserving class balance."""
+    seen: set[str] = set()
+    cleaned: list[tuple[str, str]] = []
+    for text, label in samples:
+        t = " ".join(str(text or "").split())
+        if len(t) < 6 or label not in _VALID_AGENTS:
+            continue
+        key = t.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        cleaned.append((t, label))
+    return cleaned
+
+
+def _compute_ece(probs, y_true, classes: list[str], n_bins: int = 5) -> float:
+    """Expected Calibration Error across confidence bins."""
+    import numpy as np
+
+    if len(y_true) == 0:
+        return 0.0
+    class_to_idx = {c: i for i, c in enumerate(classes)}
+    pred_idx = np.argmax(probs, axis=1)
+    confs = np.max(probs, axis=1)
+    correct = np.array([1.0 if classes[pred_idx[i]] == y_true[i] else 0.0 for i in range(len(y_true))])
+    ece = 0.0
+    for b in range(n_bins):
+        lo, hi = b / n_bins, (b + 1) / n_bins
+        mask = (confs >= lo) & (confs <= hi if b == n_bins - 1 else confs < hi)
+        if np.any(mask):
+            acc_b = float(np.mean(correct[mask]))
+            conf_b = float(np.mean(confs[mask]))
+            ece += (float(np.sum(mask)) / len(y_true)) * abs(acc_b - conf_b)
+    return round(float(ece), 4)
+
+
+def _versions_dir() -> Path:
+    return BRAIN_PATH.parent / "router_versions"
+
+
+def _load_manifest() -> dict:
+    mp = _versions_dir() / "manifest.json"
+    if mp.is_file():
+        try:
+            return json.loads(mp.read_text(encoding="utf-8"))
+        except json.JSONDecodeError:
+            pass
+    return {"active_version": None, "versions": []}
+
+
+def _save_manifest(manifest: dict) -> None:
+    vdir = _versions_dir()
+    vdir.mkdir(parents=True, exist_ok=True)
+    (vdir / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+
+
+def train_router(extra_samples: list[tuple[str, str]] | None = None, force: bool = True) -> dict:
+    """Train multi-task Neural Intelligence Engine with validation, versioning & gated rollout."""
     global _CACHE
     import joblib
     import numpy as np
-    from sklearn.model_selection import StratifiedKFold, cross_val_score
+    from sklearn.metrics import precision_recall_fscore_support
+    from sklearn.model_selection import StratifiedKFold, cross_val_predict, cross_val_score
     from sklearn.neural_network import MLPClassifier
     from sklearn.pipeline import Pipeline
 
-    samples = list(SEED_SAMPLES) + list(extra_samples or [])
+    samples = _clean_dedupe_samples(list(SEED_SAMPLES) + list(extra_samples or []))
     texts = [t for t, _ in samples]
     labels = [y for _, y in samples]
 
-    # Head 1: Single-agent router + 5-fold stratified CV
+    # Shared lightweight TF-IDF feature union (word + char_wb)
+    shared_features = _make_features()
+    X_shared = shared_features.fit_transform(texts)
+
+    # Head 1: Single-agent router + 5-fold stratified CV (leakage-free Pipeline)
     router_pipe = Pipeline(
         [
             ("features", _make_features()),
@@ -211,12 +311,20 @@ def train_router(extra_samples: list[tuple[str, str]] | None = None) -> dict:
         ]
     )
     cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
-    cv_scores = cross_val_score(router_pipe, texts, labels, cv=cv, scoring="accuracy")
+    cv_probs = cross_val_predict(router_pipe, texts, labels, cv=cv, method="predict_proba")
     router_pipe.fit(texts, labels)
+    classes = list(router_pipe.classes_)
+    cv_preds = [classes[int(i)] for i in np.argmax(cv_probs, axis=1)]
     train_acc = float(router_pipe.score(texts, labels))
-    cv_acc = float(cv_scores.mean())
+    cv_acc = float(np.mean([p == y for p, y in zip(cv_preds, labels)]))
+    prec, rec, f1, _ = precision_recall_fscore_support(labels, cv_preds, average="macro", zero_division=0)
+    ece = _compute_ece(cv_probs, labels, classes)
 
-    # Head 2: Multi-step workflow predictor (multi-label over CANONICAL_ORDER)
+    # Shared-feature fast agent MLP (matches router_pipe predictions on X_shared)
+    agent_mlp = MLPClassifier(hidden_layer_sizes=(64,), alpha=0.5, max_iter=1000, tol=1e-3, random_state=42)
+    agent_mlp.fit(X_shared, labels)
+
+    # Multi-task training pairs (single + multi-step workflow)
     wf_pairs = [(t, [y]) for t, y in samples] + list(WORKFLOW_SEEDS)
     wf_texts = [t for t, _ in wf_pairs]
     Y_wf = np.array(
@@ -228,7 +336,7 @@ def train_router(extra_samples: list[tuple[str, str]] | None = None) -> dict:
     wf_mlp = MLPClassifier(hidden_layer_sizes=(64, 32), alpha=0.3, max_iter=1000, tol=1e-3, random_state=42)
     wf_mlp.fit(X_wf, Y_wf)
 
-    # Head 3: Risk / approval predictor + 5-fold CV
+    # Head 3: Risk / approval predictor
     y_risk = np.array([_is_sensitive(t, ags) for t, ags in wf_pairs], dtype=int)
     risk_pipe = Pipeline(
         [
@@ -239,7 +347,7 @@ def train_router(extra_samples: list[tuple[str, str]] | None = None) -> dict:
     risk_cv = float(cross_val_score(risk_pipe, wf_texts, y_risk, cv=cv, scoring="accuracy").mean())
     risk_pipe.fit(wf_texts, y_risk)
 
-    # Head 4: Compute tier predictor (fast | balanced | pro) + 5-fold CV
+    # Head 4: Compute tier predictor (fast | balanced | pro)
     y_tier = [_target_tier(t, ags) for t, ags in wf_pairs]
     tier_pipe = Pipeline(
         [
@@ -250,35 +358,146 @@ def train_router(extra_samples: list[tuple[str, str]] | None = None) -> dict:
     tier_cv = float(cross_val_score(tier_pipe, wf_texts, y_tier, cv=cv, scoring="accuracy").mean())
     tier_pipe.fit(wf_texts, y_tier)
 
-    BRAIN_PATH.parent.mkdir(exist_ok=True)
+    # Heads 5-8 on shared X_wf: Search requirement, Memory requirement, Complexity, Intent
+    y_search = np.array([_target_search(t, ags) for t, ags in wf_pairs], dtype=int)
+    search_mlp = MLPClassifier(hidden_layer_sizes=(32,), alpha=0.5, max_iter=800, tol=1e-3, random_state=42)
+    search_cv = float(cross_val_score(search_mlp, X_wf, y_search, cv=cv, scoring="accuracy").mean())
+    search_mlp.fit(X_wf, y_search)
+
+    y_memory = np.array([_target_memory(t, ags) for t, ags in wf_pairs], dtype=int)
+    memory_mlp = MLPClassifier(hidden_layer_sizes=(24,), alpha=0.5, max_iter=800, tol=1e-3, random_state=42)
+    memory_mlp.fit(X_wf, y_memory)
+
+    y_comp = [_target_complexity(t, ags) for t, ags in wf_pairs]
+    complexity_mlp = MLPClassifier(hidden_layer_sizes=(32,), alpha=0.5, max_iter=800, tol=1e-3, random_state=42)
+    complexity_cv = float(cross_val_score(complexity_mlp, X_wf, y_comp, cv=cv, scoring="accuracy").mean())
+    complexity_mlp.fit(X_wf, y_comp)
+
+    y_intent = [_target_intent(t, ags) for t, ags in wf_pairs]
+    intent_mlp = MLPClassifier(hidden_layer_sizes=(48,), alpha=0.5, max_iter=800, tol=1e-3, random_state=42)
+    intent_mlp.fit(X_wf, y_intent)
+
+    manifest = _load_manifest()
+    next_ver = len(manifest["versions"]) + 1
+    ver_name = f"v{next_ver}"
+
     payload = {
+        "version": ver_name,
         "pipeline": router_pipe,
+        "shared_features": shared_features,
+        "agent_mlp": agent_mlp,
         "wf_features": wf_features,
         "wf_mlp": wf_mlp,
         "risk_pipe": risk_pipe,
         "tier_pipe": tier_pipe,
-        "classes": list(router_pipe.classes_),
+        "search_mlp": search_mlp,
+        "memory_mlp": memory_mlp,
+        "complexity_mlp": complexity_mlp,
+        "intent_mlp": intent_mlp,
+        "classes": classes,
         "samples": len(samples),
         "workflow_samples": len(wf_pairs),
         "train_accuracy": round(train_acc, 4),
         "cv_accuracy": round(cv_acc, 4),
+        "cv_precision": round(float(prec), 4),
+        "cv_recall": round(float(rec), 4),
+        "cv_f1": round(float(f1), 4),
+        "ece": ece,
         "risk_cv_accuracy": round(risk_cv, 4),
         "tier_cv_accuracy": round(tier_cv, 4),
+        "search_cv_accuracy": round(search_cv, 4),
+        "complexity_cv_accuracy": round(complexity_cv, 4),
     }
-    joblib.dump(payload, BRAIN_PATH)
-    with _LOCK:
-        _CACHE = payload
-        _DECISION_CACHE.clear()
+
+    # Save versioned artifact
+    vdir = _versions_dir()
+    vdir.mkdir(parents=True, exist_ok=True)
+    ver_path = vdir / f"router_{ver_name}.joblib"
+    joblib.dump(payload, ver_path)
+
+    prev_active = next(
+        (v for v in manifest["versions"] if v["version"] == manifest.get("active_version")),
+        None,
+    )
+    improved = (
+        prev_active is None
+        or payload["cv_f1"] >= float(prev_active.get("cv_f1", 0.0))
+        or payload["cv_accuracy"] >= float(prev_active.get("cv_accuracy", 0.0))
+    )
+    deploy = force or improved or not BRAIN_PATH.is_file()
+
+    entry = {
+        "version": ver_name,
+        "path": str(ver_path),
+        "samples": payload["samples"],
+        "cv_accuracy": payload["cv_accuracy"],
+        "cv_f1": payload["cv_f1"],
+        "ece": payload["ece"],
+        "deployed": deploy,
+        "created_at": round(time.time(), 2),
+    }
+    manifest["versions"].append(entry)
+    if deploy:
+        manifest["active_version"] = ver_name
+        BRAIN_PATH.parent.mkdir(exist_ok=True)
+        joblib.dump(payload, BRAIN_PATH)
+        with _LOCK:
+            _CACHE = payload
+            _DECISION_CACHE.clear()
+    _save_manifest(manifest)
+
     return {
+        "version": ver_name,
+        "deployed": deploy,
         "path": str(BRAIN_PATH),
         "samples": len(samples),
         "workflow_samples": len(wf_pairs),
         "classes": payload["classes"],
         "train_accuracy": payload["train_accuracy"],
         "cv_accuracy": payload["cv_accuracy"],
+        "cv_precision": payload["cv_precision"],
+        "cv_recall": payload["cv_recall"],
+        "cv_f1": payload["cv_f1"],
+        "ece": payload["ece"],
         "risk_cv_accuracy": payload["risk_cv_accuracy"],
         "tier_cv_accuracy": payload["tier_cv_accuracy"],
+        "search_cv_accuracy": payload["search_cv_accuracy"],
+        "complexity_cv_accuracy": payload["complexity_cv_accuracy"],
     }
+
+
+def list_router_versions() -> dict:
+    """Return all saved router versions and comparison metrics."""
+    return _load_manifest()
+
+
+def rollback_router(version: str | None = None) -> dict:
+    """Roll back the active neural router to a prior saved version."""
+    global _CACHE
+    import joblib
+
+    manifest = _load_manifest()
+    versions = manifest.get("versions") or []
+    if not versions:
+        raise ValueError("No saved router versions available for rollback.")
+    target = None
+    if version:
+        target = next((v for v in versions if v["version"] == version), None)
+    else:
+        active = manifest.get("active_version")
+        prior = [v for v in versions if v["version"] != active]
+        target = prior[-1] if prior else versions[-1]
+    if target is None or not Path(target["path"]).is_file():
+        raise ValueError(f"Router version not found: {version}")
+    payload = joblib.load(target["path"])
+    BRAIN_PATH.parent.mkdir(exist_ok=True)
+    joblib.dump(payload, BRAIN_PATH)
+    manifest["active_version"] = target["version"]
+    _save_manifest(manifest)
+    with _LOCK:
+        _CACHE = payload
+        _DECISION_CACHE.clear()
+    return {"rolled_back_to": target["version"], "cv_accuracy": target.get("cv_accuracy"), "cv_f1": target.get("cv_f1")}
 
 
 def _load_brain() -> dict:
@@ -295,6 +514,26 @@ def _load_brain() -> dict:
     train_router()
     assert _CACHE is not None
     return _CACHE
+
+
+def select_resource_aware_tier(base_tier: str, complexity: str = "medium") -> str:
+    """Select the cheapest/fastest Gemini tier suitable for complexity & current API health."""
+    from core.telemetry import snapshot as telemetry_snapshot
+
+    tier = base_tier if base_tier in ("fast", "balanced", "pro") else "balanced"
+    if complexity == "low" and tier == "balanced":
+        tier = "fast"
+    elif complexity == "high" and tier == "fast":
+        tier = "balanced"
+
+    try:
+        snap = telemetry_snapshot()
+        retries = int(snap.get("counters", {}).get("retries_total", 0))
+        if retries >= 5 and tier == "pro" and complexity != "high":
+            tier = "balanced"
+    except Exception:
+        pass
+    return tier
 
 
 def predict_agent(text: str, min_confidence: float = MEDIUM_CONFIDENCE) -> tuple[str | None, float]:
@@ -314,11 +553,24 @@ def predict_agent(text: str, min_confidence: float = MEDIUM_CONFIDENCE) -> tuple
     return None, round(conf, 4)
 
 
-def classify_with_confidence(text: str) -> dict:
-    """Return cached agent + tier prediction with high/medium/low confidence band."""
+def predict_execution_strategy(text: str) -> dict:
+    """Multi-task prediction across all 8 routing & execution decisions in one pass."""
     norm = (text or "").strip().lower()
     if not norm:
-        return {"agent": None, "confidence": 0.0, "band": "low", "tier": "balanced"}
+        return {
+            "intent": "simple_qa",
+            "agent": "research",
+            "confidence": 0.0,
+            "band": "low",
+            "tier": "fast",
+            "needs_search": False,
+            "search_prob": 0.0,
+            "complexity": "low",
+            "needs_memory": False,
+            "memory_prob": 0.0,
+            "multi_agent": False,
+            "workflow": None,
+        }
     now = time.time()
     with _LOCK:
         hit = _DECISION_CACHE.get(norm)
@@ -326,24 +578,87 @@ def classify_with_confidence(text: str) -> dict:
             _DECISION_CACHE.move_to_end(norm)
             record_cache("router", True)
             return dict(hit[1])
+
     record_cache("router", False)
     t0 = time.perf_counter()
     brain = _load_brain()
+
+    # Agent prediction (Head 1)
     probs = brain["pipeline"].predict_proba([text])[0]
     best_idx = int(probs.argmax())
     conf = round(float(probs[best_idx]), 4)
     agent = str(brain["pipeline"].classes_[best_idx])
     band = "high" if conf >= HIGH_CONFIDENCE else ("medium" if conf >= MEDIUM_CONFIDENCE else "low")
+
+    # Tier prediction (Head 4)
     tier_probs = brain["tier_pipe"].predict_proba([text])[0]
-    tier_idx = int(tier_probs.argmax())
-    tier = str(brain["tier_pipe"].classes_[tier_idx])
+    raw_tier = str(brain["tier_pipe"].classes_[int(tier_probs.argmax())])
+
+    # Shared wf_features pass for workflow + search + memory + complexity + intent
+    X_wf = brain["wf_features"].transform([text])
+    wf_probs = brain["wf_mlp"].predict_proba(X_wf)[0]
+    selected_wf = [
+        (CANONICAL_ORDER[i], float(wf_probs[i]))
+        for i in range(len(CANONICAL_ORDER))
+        if float(wf_probs[i]) >= 0.65
+    ]
+    multi_agent = len(selected_wf) >= 2 and max(p for _, p in selected_wf) >= 0.75
+
+    if "search_mlp" in brain:
+        s_probs = brain["search_mlp"].predict_proba(X_wf)[0]
+        search_prob = round(float(s_probs[1]) if len(s_probs) > 1 else float(s_probs[0]), 4)
+        needs_search = search_prob >= 0.5
+    else:
+        needs_search = agent == "research"
+        search_prob = 0.7 if needs_search else 0.2
+
+    if "memory_mlp" in brain:
+        m_probs = brain["memory_mlp"].predict_proba(X_wf)[0]
+        memory_prob = round(float(m_probs[1]) if len(m_probs) > 1 else float(m_probs[0]), 4)
+        needs_memory = memory_prob >= 0.5
+    else:
+        needs_memory = False
+        memory_prob = 0.2
+
+    if "complexity_mlp" in brain:
+        c_probs = brain["complexity_mlp"].predict_proba(X_wf)[0]
+        complexity = str(brain["complexity_mlp"].classes_[int(c_probs.argmax())])
+    else:
+        complexity = "high" if multi_agent else "medium"
+
+    if "intent_mlp" in brain:
+        i_probs = brain["intent_mlp"].predict_proba(X_wf)[0]
+        intent = str(brain["intent_mlp"].classes_[int(i_probs.argmax())])
+    else:
+        intent = _target_intent(text, [agent])
+
+    tier = select_resource_aware_tier(raw_tier, complexity=complexity)
     record_latency("classification_ms", (time.perf_counter() - t0) * 1000.0)
-    res = {"agent": agent, "confidence": conf, "band": band, "tier": tier}
+
+    res = {
+        "intent": intent,
+        "agent": agent,
+        "confidence": conf,
+        "band": band,
+        "tier": tier,
+        "needs_search": needs_search,
+        "search_prob": search_prob,
+        "complexity": complexity,
+        "needs_memory": needs_memory,
+        "memory_prob": memory_prob,
+        "multi_agent": multi_agent,
+        "workflow": [a for a, _ in sorted(selected_wf, key=lambda x: -x[1])] if multi_agent else None,
+    }
     with _LOCK:
         _DECISION_CACHE[norm] = (now, res)
         if len(_DECISION_CACHE) > _DECISION_MAX:
             _DECISION_CACHE.popitem(last=False)
     return dict(res)
+
+
+def classify_with_confidence(text: str) -> dict:
+    """Return cached multi-task classification with high/medium/low confidence band."""
+    return predict_execution_strategy(text)
 
 
 def predict_workflow(text: str, threshold: float = 0.65) -> list[dict] | None:
@@ -409,68 +724,88 @@ def predict_tier(text: str) -> dict:
 
 
 def predict_all(text: str) -> dict:
-    """Run all 4 Neural Orchestrator heads on a prompt."""
-    agent, agent_conf = predict_agent(text)
+    """Run all Neural Orchestrator heads on a prompt."""
+    strat = predict_execution_strategy(text)
     workflow = predict_workflow(text)
     risk = predict_risk(text)
-    tier = predict_tier(text)
     return {
-        "agent": agent,
-        "agent_confidence": agent_conf,
+        "agent": strat["agent"] if strat["confidence"] >= MEDIUM_CONFIDENCE else None,
+        "agent_confidence": strat["confidence"],
+        "intent": strat["intent"],
+        "complexity": strat["complexity"],
+        "needs_search": strat["needs_search"],
+        "needs_memory": strat["needs_memory"],
+        "multi_agent": strat["multi_agent"],
+        "band": strat["band"],
         "workflow": [s["agent"] for s in workflow] if workflow else None,
         "risk": risk,
-        "tier": tier,
+        "tier": {"tier": strat["tier"], "confidence": strat["confidence"]},
     }
 
 
 def load_log_samples(max_samples: int = 200) -> list[tuple[str, str]]:
-    """Extract clean (task, agent) pairs from logs/runs.jsonl for self-training."""
-    if not LOG_PATH.is_file():
-        return []
+    """Extract clean (task, agent) pairs from logs/runs.jsonl + validated routing outcomes."""
+    from core.router_outcomes import load_validated_samples
+
     seen = {t.strip().lower() for t, _ in SEED_SAMPLES}
     out: list[tuple[str, str]] = []
-    for line in LOG_PATH.read_text(encoding="utf-8", errors="ignore").splitlines():
-        try:
-            rec = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        agent = rec.get("agent")
-        task = str(rec.get("task") or "").strip()
-        answer = str(rec.get("answer") or "")
-        if (
-            agent in _VALID_AGENTS
-            and len(task) >= 8
-            and int(rec.get("tool_errors") or 0) == 0
-            and not answer.startswith(("Stopped:", "Approval required"))
-        ):
-            key = task.lower()
-            if key not in seen:
-                seen.add(key)
-                out.append((task, agent))
+    if LOG_PATH.is_file():
+        for line in LOG_PATH.read_text(encoding="utf-8", errors="ignore").splitlines():
+            try:
+                rec = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            agent = rec.get("agent")
+            task = str(rec.get("task") or "").strip()
+            answer = str(rec.get("answer") or "")
+            if (
+                agent in _VALID_AGENTS
+                and len(task) >= 8
+                and int(rec.get("tool_errors") or 0) == 0
+                and not answer.startswith(("Stopped:", "Approval required"))
+            ):
+                key = task.lower()
+                if key not in seen:
+                    seen.add(key)
+                    out.append((task, agent))
+    for task, agent in load_validated_samples(_VALID_AGENTS, max_samples=max_samples):
+        key = task.lower()
+        if key not in seen:
+            seen.add(key)
+            out.append((task, agent))
     return out[-max_samples:]
 
 
-def train_from_logs() -> dict:
-    """Retrain the Neural Orchestrator using seed samples plus clean past runs."""
+def train_from_logs(force: bool = False) -> dict:
+    """Offline validated retraining: deploys only if accuracy/F1 matches or beats active model."""
     extra = load_log_samples()
-    info = train_router(extra_samples=extra)
+    info = train_router(extra_samples=extra, force=force)
     info["log_samples"] = len(extra)
     return info
 
 
 def brain_status() -> dict:
-    """Return metadata about the trained 3-head Neural Orchestrator."""
+    """Return metadata & validation metrics about the active Neural Intelligence Engine."""
     if not BRAIN_PATH.is_file() and _CACHE is None:
         return {"trained": False, "path": str(BRAIN_PATH)}
     brain = _load_brain()
+    manifest = _load_manifest()
     return {
         "trained": True,
+        "version": brain.get("version", "v1"),
         "path": str(BRAIN_PATH),
         "samples": brain.get("samples", 0),
         "workflow_samples": brain.get("workflow_samples", 0),
         "classes": brain.get("classes", []),
         "train_accuracy": brain.get("train_accuracy", 0.0),
         "cv_accuracy": brain.get("cv_accuracy", 0.0),
+        "cv_precision": brain.get("cv_precision", 0.0),
+        "cv_recall": brain.get("cv_recall", 0.0),
+        "cv_f1": brain.get("cv_f1", 0.0),
+        "ece": brain.get("ece", 0.0),
         "risk_cv_accuracy": brain.get("risk_cv_accuracy", 0.0),
         "tier_cv_accuracy": brain.get("tier_cv_accuracy", 0.0),
+        "search_cv_accuracy": brain.get("search_cv_accuracy", 0.0),
+        "complexity_cv_accuracy": brain.get("complexity_cv_accuracy", 0.0),
+        "versions": manifest.get("versions", []),
     }
