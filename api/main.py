@@ -243,6 +243,34 @@ def nic_shadow() -> dict:
     return shadow_summary()
 
 
+class NICModeRequest(BaseModel):
+    mode: str
+
+
+@app.post("/nic/mode")
+def nic_set_mode(body: NICModeRequest, actor: tuple[str, str] = Depends(_require_admin)) -> dict:
+    """Switch NIC deployment mode (shadow | assisted | active) with RBAC audit."""
+    from nic.config import set_deployment_mode
+
+    mode = body.mode.strip().lower()
+    if mode not in ("shadow", "assisted", "active"):
+        raise HTTPException(status_code=400, detail="mode must be shadow, assisted, or active")
+    cfg = set_deployment_mode(mode)  # type: ignore[arg-type]
+    record_audit(actor[0], actor[1], "nic_mode", cfg.deployment_mode)
+    return {"deployment_mode": cfg.deployment_mode}
+
+
+@app.get("/nic/benchmark", dependencies=[Depends(_require_viewer)])
+def nic_benchmark() -> dict:
+    """Return the latest Phase 9 5-way NIC benchmark report."""
+    rep_path = Path("datasets/evaluation/phase9_benchmark.json")
+    if rep_path.is_file():
+        return json.loads(rep_path.read_text(encoding="utf-8"))
+    from nic.evaluation import run_benchmark
+
+    return run_benchmark()
+
+
 @app.get("/memory/stats", dependencies=[Depends(_require_viewer)])
 def memory_summary() -> dict:
     """Return stored memory chunk counts by category."""

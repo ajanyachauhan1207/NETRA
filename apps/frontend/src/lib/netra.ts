@@ -150,6 +150,20 @@ export type TelemetrySnapshot = {
   };
 };
 
+export type NICStatus = {
+  deployment_mode: 'shadow' | 'assisted' | 'active';
+  multitask_loaded: boolean;
+  calibration_loaded: boolean;
+  performance_trained: boolean;
+  bandit_loaded: boolean;
+  shadow: {
+    count: number;
+    agent_agreement: number;
+    tier_agreement: number;
+    avg_routing_ms: number;
+  };
+};
+
 export type MemoryHit = {
   chunk_id?: string;
   kind?: string;
@@ -322,6 +336,7 @@ export const netraApi = {
   getGraph: () => apiFetch<GraphSummary>('/graph'),
   getMetrics: () => apiFetch<MetricsSummary>('/metrics'),
   getTelemetry: () => apiFetch<TelemetrySnapshot>('/telemetry'),
+  getNicStatus: () => apiFetch<NICStatus>('/nic/status'),
   getRouterStatus: () => apiFetch<Record<string, unknown>>('/router/status'),
   predictRouter: (task: string) => apiFetch<RouterPrediction>(`/router/predict?task=${encodeURIComponent(task)}`),
   trainRouter: () => apiFetch<Record<string, unknown>>('/router/train', { method: 'POST' }),

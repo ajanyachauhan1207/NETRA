@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Activity, KeyRound, ShieldCheck, Volume2, X } from 'lucide-react';
 import { audioManager, type AudioPrefs } from '../audio/AudioManager';
-import { getStoredApiKey, netraApi, setStoredApiKey, type TelemetrySnapshot } from '../lib/netra';
+import { getStoredApiKey, netraApi, setStoredApiKey, type NICStatus, type TelemetrySnapshot } from '../lib/netra';
 
 type Props = {
   open: boolean;
@@ -15,6 +15,7 @@ export function SettingsModal({ open, onClose, onSaved }: Props) {
   const [statusMsg, setStatusMsg] = useState('');
   const [audioPrefs, setAudioPrefs] = useState<AudioPrefs>(() => audioManager.getPrefs());
   const [telemetry, setTelemetry] = useState<TelemetrySnapshot | null>(null);
+  const [nicStatus, setNicStatus] = useState<NICStatus | null>(null);
 
   useEffect(() => {
     return audioManager.subscribe(() => setAudioPrefs(audioManager.getPrefs()));
@@ -23,6 +24,7 @@ export function SettingsModal({ open, onClose, onSaved }: Props) {
   useEffect(() => {
     if (!open) return;
     netraApi.getTelemetry().then(setTelemetry).catch(() => {});
+    netraApi.getNicStatus().then(setNicStatus).catch(() => {});
   }, [open]);
 
   if (!open) return null;
@@ -197,6 +199,13 @@ export function SettingsModal({ open, onClose, onSaved }: Props) {
               <div>Router Ver: <b>{telemetry.router_model?.version ?? 'v1'}</b></div>
               <div>Router F1: <b>{telemetry.router_model?.cv_f1 ?? 0}</b></div>
               <div>Router ECE: <b>{telemetry.router_model?.ece ?? 0}</b></div>
+              {nicStatus && (
+                <>
+                  <div>NIC Mode: <b>{nicStatus.deployment_mode.toUpperCase()}</b></div>
+                  <div>NIC PyTorch: <b>{nicStatus.multitask_loaded ? 'READY' : 'FALLBACK'}</b></div>
+                  <div>Shadow Agree: <b>{Math.round(nicStatus.shadow.agent_agreement * 100)}%</b></div>
+                </>
+              )}
             </div>
           ) : (
             <div style={{ fontSize: 12, opacity: 0.7, marginTop: 6 }}>No telemetry samples yet.</div>

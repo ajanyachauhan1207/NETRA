@@ -1,11 +1,13 @@
 """NIC configuration management."""
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import os
 from pathlib import Path
+import threading
 from typing import Literal
 
 DeploymentMode = Literal["shadow", "assisted", "active"]
+_CFG_LOCK = threading.Lock()
 
 
 @dataclass(frozen=True)
@@ -66,3 +68,13 @@ def get_nic_config() -> NICConfig:
     if _CONFIG is None:
         return reload_nic_config()
     return _CONFIG
+
+
+def set_deployment_mode(mode: DeploymentMode) -> NICConfig:
+    """Safely switch NIC deployment mode at runtime (shadow | assisted | active)."""
+    global _CONFIG
+    parsed = _parse_mode(mode)
+    with _CFG_LOCK:
+        cur = get_nic_config()
+        _CONFIG = replace(cur, deployment_mode=parsed)
+        return _CONFIG

@@ -5,6 +5,7 @@ from nic.config.settings import (
     RewardWeights,
     get_nic_config,
     reload_nic_config,
+    set_deployment_mode,
 )
 
 __all__ = [
@@ -14,4 +15,5 @@ __all__ = [
     "RewardWeights",
     "get_nic_config",
     "reload_nic_config",
+    "set_deployment_mode",
 ]
