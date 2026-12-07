@@ -1,0 +1,24 @@
+{
+  "backend": "sentence_transformer",
+  "fused_dim": 395,
+  "val": {
+    "samples": 18,
+    "ms_per_sample": 4.4569,
+    "agent_accuracy": 0.7778,
+    "agent_macro_f1": 0.7857,
+    "complexity_accuracy": 0.6111,
+    "search_accuracy": 0.9444,
+    "backend": "sentence_transformer"
+  },
+  "test": {
+    "samples": 19,
+    "ms_per_sample": 5.1808,
+    "agent_accuracy": 0.8947,
+    "agent_macro_f1": 0.8748,
+    "complexity_accuracy": 0.5789,
+    "search_accuracy": 0.9474,
+    "backend": "sentence_transformer"
+  },
+  "single_query_uncached_ms": 23.5,
+  "single_query_cached_ms": 1.621
+}
