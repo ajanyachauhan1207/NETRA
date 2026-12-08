@@ -33,8 +33,9 @@ export function NeuralNetwork() {
         const x = Math.cos(a) * r;
         const y = Math.sin(a) * r;
         const rn = r / 1.48;
-        // Recessed inside the iris stroma curvature (below cornea dome)
-        const z = (rn * rn - 0.35) * 0.14 + 0.045;
+        // Weave slightly into and out of the anterior stroma curvature for embedded 3D depth
+        const weave = Math.sin(s * 1.4 + t * 0.9) * 0.014;
+        const z = (rn * rn - 0.35) * 0.14 + 0.043 + weave;
 
         positions.push(prevX, prevY, prevZ, x, y, z);
         uvs.push((s - 1) / segments, t / trunks, u, t / trunks);

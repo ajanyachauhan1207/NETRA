@@ -63,30 +63,42 @@ vec3 nexusSectorColor(float angle, float r, float warp) {
   return mix(cEmer, cCyan, smoothstep(0.75, 1.0, s));
 }
 
-// Evaluate an asymmetric neural impulse (bright leading point + fading tail) along one fibre
-float fibreImpulse(float rNorm, float seed, float speedScale, float actThresh, float dirPref) {
+// Traceable biological impulse along a single radial fibre:
+// returns vec3(leadingCore, softGlowAndTrail, afterglow)
+vec3 fibreImpulseDetail(float rNorm, float seed, float speedScale, float actThresh, float dirPref) {
   float h1 = hash1(seed * 13.7 + 1.3);
   float h2 = hash1(seed * 29.3 + 7.1);
   float h3 = hash1(seed * 47.9 + 3.9);
 
-  float dir = dirPref != 0.0 ? dirPref : (h3 > 0.24 ? 1.0 : -1.0);
-  float speed = speedScale * (0.28 + h1 * 0.44);
-  float cycle = uTime * speed + h2 * 11.7;
+  float dir = dirPref != 0.0 ? dirPref : (h3 > 0.22 ? 1.0 : -1.0);
+  float speed = speedScale * (0.26 + h1 * 0.42);
+  float cycle = uTime * speed + h2 * 13.3;
   float cycleIdx = floor(cycle);
   float prog = fract(cycle);
 
-  // Per-cycle stochastic gating so not all fibres fire simultaneously
   float cycleGate = hash(vec2(seed, cycleIdx));
-  float isActive = smoothstep(actThresh - 0.12, actThresh + 0.08, cycleGate);
-  if (isActive < 0.01) return 0.0;
+  float isActive = smoothstep(actThresh - 0.10, actThresh + 0.08, cycleGate);
+  if (isActive < 0.01) return vec3(0.0);
 
   float headPos = dir > 0.0 ? prog : (1.0 - prog);
   float behind = dir > 0.0 ? (headPos - rNorm) : (rNorm - headPos);
 
-  float head = exp(-pow((rNorm - headPos) * 34.0, 2.0));
-  float trail = smoothstep(0.24, 0.0, behind) * step(0.0, behind) * 0.58;
-  float edgeEnv = smoothstep(0.0, 0.07, prog) * smoothstep(1.0, 0.85, prog);
-  return (head + trail) * isActive * edgeEnv;
+  float core = exp(-pow((rNorm - headPos) * 44.0, 2.0));
+  float halo = exp(-pow((rNorm - headPos) * 16.0, 2.0)) * 0.55;
+  float trail = smoothstep(0.26, 0.0, behind) * step(0.0, behind) * 0.65;
+  float afterglow = smoothstep(0.65, 0.0, behind) * step(0.0, behind) * 0.18;
+  float edgeEnv = smoothstep(0.0, 0.06, prog) * smoothstep(1.0, 0.86, prog);
+  return vec3(core, halo + trail, afterglow) * isActive * edgeEnv;
+}
+
+float computeFibreHeight(float warpedAngle, float r, float warp) {
+  float fFine = sin(warpedAngle * 165.0 + fbm(vec2(warpedAngle * 9.0, r * 14.0)) * 5.2);
+  float fMed  = sin(warpedAngle * 64.0  + warp * 8.0);
+  float fWide = cos(warpedAngle * 24.0  - r * 7.0 + warp * 3.5);
+  float cryptNoise = fbm(vec2(cos(warpedAngle) * 5.4, sin(warpedAngle) * 5.4) * (1.1 + r * 2.4));
+  float crypts = smoothstep(0.25, 0.78, cryptNoise);
+  float m = clamp(0.46 + 0.28 * fFine + 0.22 * fMed + 0.14 * fWide, 0.0, 1.0);
+  return m * mix(0.36, 1.38, crypts);
 }
 
 void main() {
@@ -94,90 +106,103 @@ void main() {
   float r = length(centered);
   float angle = atan(centered.y, centered.x);
 
-  if (r > 1.0 || r < uPupilRadius * 0.94) {
+  if (r > 1.0 || r < uPupilRadius * 0.92) {
     discard;
   }
 
-  float warp = fbm(vec2(cos(angle) * 2.5, sin(angle) * 2.5) + r * 3.4 + uTime * 0.025);
-  float warpedAngle = angle + (warp - 0.5) * 0.26;
+  float warp = fbm(vec2(cos(angle) * 2.5, sin(angle) * 2.5) + r * 3.4 + uTime * 0.02);
+  float warpedAngle = angle + (warp - 0.5) * 0.28;
 
-  // Layer 1 & 2 — Fine radial fibres + secondary branching stroma
-  float fibresFine = sin(warpedAngle * 165.0 + fbm(vec2(warpedAngle * 9.0, r * 14.0)) * 5.2);
-  float fibresMed  = sin(warpedAngle * 64.0  + warp * 8.0);
-  float fibresWide = cos(warpedAngle * 24.0  - r * 7.0 + warp * 3.5);
+  // Layer A/B/C 3D height & finite-difference normal for raised fibre shadows + specular catchlights
+  float hC = computeFibreHeight(warpedAngle, r, warp);
+  float hA = computeFibreHeight(warpedAngle + 0.012, r, warp);
+  float hR = computeFibreHeight(warpedAngle, r + 0.008, warp);
+  float dAng = (hA - hC) * 4.2;
+  float dRad = (hR - hC) * 2.5;
 
-  float cryptNoise = fbm(vec2(cos(warpedAngle) * 5.4, sin(warpedAngle) * 5.4) * (1.1 + r * 2.4));
-  float crypts = smoothstep(0.28, 0.76, cryptNoise);
-  float fibreMask = clamp(0.46 + 0.28 * fibresFine + 0.22 * fibresMed + 0.14 * fibresWide, 0.0, 1.0);
-  fibreMask *= mix(0.42, 1.32, crypts);
+  vec2 radDir = normalize(centered + vec2(1e-5));
+  vec2 tanDir = vec2(-radDir.y, radDir.x);
+  vec3 microNormal = normalize(vNormal - tanDir.x * vec3(dAng, 0.0, 0.0) - vec3(tanDir * dAng + radDir * dRad, 0.0) * 0.45);
+  vec3 lightDir = normalize(vec3(0.45, 0.52, 0.85));
+  vec3 viewDir = vec3(0.0, 0.0, 1.0);
+  vec3 halfVec = normalize(lightDir + viewDir);
 
-  float furrows = 0.92 + 0.08 * sin(r * 38.0 + warp * 4.0) * smoothstep(0.55, 0.92, r);
-  float collaretteRadius = 0.41 + (warp - 0.5) * 0.08 + 0.018 * sin(angle * 11.0 + uTime * 0.3);
-  float collarette = exp(-pow((r - collaretteRadius) * 14.0, 2.0));
+  float diffuse = clamp(dot(microNormal, lightDir), 0.35, 1.25);
+  float spec = pow(max(dot(microNormal, halfVec), 0.0), 28.0) * 0.34;
+
+  // Deep recessed stroma troughs (Layer C) + raised anterior fibres (Layer A)
+  float deepTroughAO = smoothstep(0.15, 0.85, hC);
+  float furrows = 0.90 + 0.10 * sin(r * 38.0 + warp * 4.0) * smoothstep(0.55, 0.92, r);
+  float collaretteRadius = 0.41 + (warp - 0.5) * 0.08 + 0.018 * sin(angle * 11.0 + uTime * 0.28);
+  float collarette = exp(-pow((r - collaretteRadius) * 13.5, 2.0));
 
   vec3 effectivePrimary = mix(uPrimary, nexusSectorColor(angle, r, warp), uNexusMix);
   float radialMix = smoothstep(uPupilRadius, 0.92, r);
+  vec3 deepViolet = vec3(0.11, 0.13, 0.38);
 
-  // Layer 4 — Subtle blue & soft violet subsurface illumination for depth
-  vec3 deepViolet = vec3(0.14, 0.16, 0.44);
-  vec3 stroma = mix(uSecondary * 0.72, effectivePrimary, radialMix * 0.88);
-  stroma = mix(stroma, deepViolet, (1.0 - crypts) * 0.28 * (0.6 + 0.4 * uIntensity));
-  stroma = mix(stroma, uSilver, smoothstep(0.68, 0.98, fibreMask) * 0.34);
-  stroma = mix(stroma, uAccent, collarette * 0.78);
-  stroma *= (0.42 + 0.88 * fibreMask) * furrows;
+  vec3 stroma = mix(uSecondary * 0.62, effectivePrimary, radialMix * 0.86);
+  stroma = mix(deepViolet * 0.55, stroma, deepTroughAO);
+  stroma = mix(stroma, uSilver, smoothstep(0.70, 0.98, hC) * 0.32);
+  stroma = mix(stroma, uAccent, collarette * 0.82);
+  stroma *= (0.34 + 0.96 * hC) * furrows * diffuse;
+  stroma *= clamp(0.72 + vElevation * 9.0, 0.42, 1.28);
+  stroma += mix(uSilver, effectivePrimary, 0.5) * spec * smoothstep(0.55, 0.95, hC);
 
-  float ao = clamp(0.75 + vElevation * 8.5, 0.45, 1.25);
-  stroma *= ao;
-
-  float ridgeHighlight = smoothstep(0.76, 0.99, fibreMask) * (0.28 + uIntensity * 0.24 * uNeuralMix);
-  stroma += mix(uSilver, effectivePrimary, 0.55) * ridgeHighlight * 0.42;
-
-  // Layer 3 — Biological radial fibre-following neural impulses (NO circular rings)
+  // Layer B + Traceable Neural Impulses
   float rNorm = clamp((r - uPupilRadius) / max(0.05, 0.97 - uPupilRadius), 0.0, 1.0);
   float aNorm = warpedAngle + 3.14159265;
-  float fibreId = floor(aNorm * 14.0);        // ~88 primary radial fibre pathways
-  float clusterId = floor(fibreId / 3.0);      // Neighboring synchronized clusters
-  float subFibreId = floor(aNorm * 34.0);      // ~213 secondary branching strands
+  float fibreId = floor(aNorm * 13.0);
+  float clusterId = floor(fibreId / 3.0);
+  float subFibreId = floor(aNorm * 32.0);
 
   float speedScale = max(0.35, uSpeed);
-  float actBoost = clamp(uIntensity * 0.36 + uWaveIntensity * 0.32, 0.0, 0.78);
+  float actBoost = clamp(uIntensity * 0.34 + uWaveIntensity * 0.30, 0.0, 0.76);
   float actThresh = clamp(0.84 - actBoost, 0.14, 0.88);
 
-  // Primary fibre pulse + occasional synchronized cluster pulse + outer branching spark
-  float pMain = fibreImpulse(rNorm, fibreId, speedScale, actThresh, 0.0);
-  float pCluster = fibreImpulse(rNorm, clusterId + 100.0, speedScale * 0.85, clamp(actThresh + 0.12, 0.2, 0.92), uWaveDirection) * 0.65;
-  float pBranch = fibreImpulse(rNorm, subFibreId + 300.0, speedScale * 1.25, clamp(actThresh + 0.06, 0.18, 0.90), 1.0)
-                * smoothstep(0.28, 0.62, rNorm) * 0.75;
+  vec3 pMain = fibreImpulseDetail(rNorm, fibreId, speedScale, actThresh, 0.0);
+  vec3 pCluster = fibreImpulseDetail(rNorm, clusterId + 100.0, speedScale * 0.85, clamp(actThresh + 0.12, 0.2, 0.92), uWaveDirection) * 0.65;
+  vec3 pBranch = fibreImpulseDetail(rNorm, subFibreId + 300.0, speedScale * 1.25, clamp(actThresh + 0.06, 0.18, 0.90), 1.0)
+               * smoothstep(0.28, 0.62, rNorm) * 0.78;
 
-  // Triggered event surge travels asynchronously along individual fibres (staggered by fibre hash)
-  float surgeGate = smoothstep(0.20, 0.75, hash1(fibreId * 3.7 + floor(uTime * 0.25)));
+  // Triggered event surge staggered along individual fibres
+  float surgeGate = smoothstep(0.22, 0.78, hash1(fibreId * 3.7 + floor(uTime * 0.25)));
   float localWave = clamp(uWaveProgress + (hash1(fibreId * 5.1) - 0.5) * 0.36, 0.0, 1.0);
   float waveTarget = uWaveDirection > 0.0 ? localWave : (1.0 - localWave);
   float surgeBehind = uWaveDirection > 0.0 ? (waveTarget - rNorm) : (rNorm - waveTarget);
-  float surgePulse = (exp(-pow((rNorm - waveTarget) * 24.0, 2.0)) + smoothstep(0.22, 0.0, surgeBehind) * step(0.0, surgeBehind) * 0.55)
-                   * uWaveIntensity * surgeGate * 0.95;
+  float surgeCore = exp(-pow((rNorm - waveTarget) * 32.0, 2.0)) * uWaveIntensity * surgeGate;
+  float surgeTrail = smoothstep(0.24, 0.0, surgeBehind) * step(0.0, surgeBehind) * 0.55 * uWaveIntensity * surgeGate;
 
-  // Lock all light strictly onto the curved radial iris fibre conduits
-  float fibreConduit = smoothstep(0.42, 0.90, fibreMask);
-  float totalImpulse = (pMain + pCluster + pBranch + surgePulse) * fibreConduit * uNeuralMix;
+  // Subtle background dimming around inactive fibres when high-intensity signals fire for readability
+  float signalStrength = (pMain.x + pMain.y + pCluster.x + pBranch.x + surgeCore);
+  float bgDim = mix(1.0, 0.76, clamp(uIntensity * 0.25, 0.0, 0.24) * (1.0 - clamp(signalStrength, 0.0, 1.0)));
+  stroma *= bgDim;
 
-  float goldChance = step(0.76, hash1(fibreId * 19.1));
-  vec3 impulseColor = mix(mix(effectivePrimary, vec3(0.88, 0.96, 1.0), 0.45), uAccent, goldChance * 0.75);
+  // Embedded occlusion: neural signals dim slightly when dipping beneath thick anterior ridges
+  float fibreConduit = smoothstep(0.38, 0.90, hC);
+  float coreSum = (pMain.x + pCluster.x + pBranch.x + surgeCore) * fibreConduit * uNeuralMix;
+  float trailSum = (pMain.y + pCluster.y + pBranch.y + surgeTrail) * fibreConduit * uNeuralMix;
+  float afterSum = (pMain.z + pCluster.z + pBranch.z) * fibreConduit * uNeuralMix;
+
+  float goldChance = step(0.80, hash1(fibreId * 19.1));
+  vec3 coreWhite = vec3(0.95, 0.99, 1.0);
+  vec3 glowCol = mix(effectivePrimary, uAccent, goldChance * 0.65);
   if (uErrorMode > 0.5) {
-    // Localized amber/red sparks along fibre pathways instead of full-iris ring flicker
-    impulseColor = mix(vec3(0.98, 0.24, 0.14), vec3(0.98, 0.62, 0.16), hash1(subFibreId));
+    glowCol = mix(vec3(0.98, 0.24, 0.14), vec3(0.98, 0.62, 0.16), hash1(subFibreId));
+    coreWhite = vec3(1.0, 0.85, 0.65);
   }
-  stroma += impulseColor * totalImpulse * 1.25;
 
-  // Layer 5 — Outer iris boundary localized energy fluctuations responding to fibre activity
+  stroma += glowCol * (trailSum * 0.95 + afterSum * 0.55);
+  stroma += coreWhite * coreSum * 1.55;
+
+  // Layer 5 — Outer iris boundary localized energy fluctuations
   float limbusZone = exp(-pow((r - 0.91) * 18.0, 2.0));
-  float limbusFluct = (0.25 + 0.75 * noise(vec2(aNorm * 6.0, uTime * 0.8))) * (pMain + pBranch + surgePulse);
-  stroma += effectivePrimary * limbusZone * limbusFluct * 0.55 * uNeuralMix;
+  float limbusFluct = (0.25 + 0.75 * noise(vec2(aNorm * 6.0, uTime * 0.8))) * (coreSum + trailSum);
+  stroma += effectivePrimary * limbusZone * limbusFluct * 0.50;
 
   float limbal = smoothstep(1.0, 0.83, r);
-  float innerShadow = smoothstep(uPupilRadius * 0.94, uPupilRadius + 0.06, r);
-  stroma *= limbal * mix(0.20, 1.0, innerShadow);
+  float innerShadow = smoothstep(uPupilRadius * 0.92, uPupilRadius + 0.065, r);
+  stroma *= limbal * mix(0.16, 1.0, innerShadow);
 
   float alpha = smoothstep(0.0, 0.15, uReveal - r * 0.45);
-  gl_FragColor = vec4(stroma * (0.72 + uIntensity * 0.30 * uNeuralMix), alpha);
+  gl_FragColor = vec4(stroma * (0.74 + uIntensity * 0.28 * uNeuralMix), alpha);
 }

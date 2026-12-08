@@ -5,11 +5,10 @@ import irisVert from '../../shaders/iris.vert?raw';
 import impulseFrag from '../../shaders/impulse.frag?raw';
 import { sharedAnimationEngine } from '../../engine/AnimationEngine';
 import { FluidParticles } from './FluidParticles';
+import { OrbitalRings } from './OrbitalRings';
 
 export function ImpulseSystem() {
   const waveMatRef = useRef<THREE.ShaderMaterial | null>(null);
-  const ringARef = useRef<THREE.Mesh | null>(null);
-  const ringBRef = useRef<THREE.Mesh | null>(null);
 
   const waveUniforms = useMemo(
     () => ({
@@ -24,7 +23,6 @@ export function ImpulseSystem() {
   useFrame(({ clock }) => {
     const t = clock.getElapsedTime();
     const eng = sharedAnimationEngine;
-    const pSpeed = eng.current.particleSpeed;
     const reveal = eng.startupProgress * (1 - eng.closingProgress);
 
     if (waveMatRef.current) {
@@ -34,15 +32,6 @@ export function ImpulseSystem() {
       waveMatRef.current.uniforms.uProgress.value = w ? w.progress : 1.0;
       waveMatRef.current.uniforms.uIntensity.value = w ? w.intensity * reveal : 0.0;
     }
-
-    if (ringARef.current) {
-      ringARef.current.rotation.z = t * 0.14 * pSpeed;
-      (ringARef.current.material as THREE.MeshBasicMaterial).color.copy(eng.iris.primary);
-    }
-    if (ringBRef.current) {
-      ringBRef.current.rotation.z = -t * 0.09 * pSpeed;
-      (ringBRef.current.material as THREE.MeshBasicMaterial).color.copy(eng.iris.accent);
-    }
   });
 
   return (
@@ -50,7 +39,7 @@ export function ImpulseSystem() {
       {/* GPU-Accelerated Sand-Like Fluid Particle Environment */}
       <FluidParticles />
 
-      {/* Volumetric Energy Wave Plane */}
+      {/* Radial Fibre-Aligned Volumetric Energy Filaments */}
       <mesh position={[0, 0, 0.14]}>
         <planeGeometry args={[4.4, 4.4]} />
         <shaderMaterial
@@ -64,15 +53,8 @@ export function ImpulseSystem() {
         />
       </mesh>
 
-      {/* Subtle Holographic Orbital Rings */}
-      <mesh ref={ringARef} position={[0, 0, -0.05]}>
-        <ringGeometry args={[1.68, 1.695, 128]} />
-        <meshBasicMaterial transparent opacity={0.28} side={THREE.DoubleSide} />
-      </mesh>
-      <mesh ref={ringBRef} position={[0, 0, -0.18]}>
-        <ringGeometry args={[2.02, 2.03, 128]} />
-        <meshBasicMaterial transparent opacity={0.18} side={THREE.DoubleSide} />
-      </mesh>
+      {/* Multi-Layer Synchronized Orbital Ring System */}
+      <OrbitalRings />
     </group>
   );
 }
