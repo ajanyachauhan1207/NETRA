@@ -261,7 +261,13 @@ export const netraApi = {
       '/task',
       {
         method: 'POST',
-        body: JSON.stringify({ task, agent: agent && agent !== 'core' ? agent : null, tier, depth }),
+        body: JSON.stringify({
+          task,
+          agent: agent && agent !== 'core' ? agent : null,
+          tier,
+          depth,
+          require_approval: false,
+        }),
       }
     ),
   searchEngine: (query: string, tier = 'balanced', depth = 'balanced', max_results = 6) =>

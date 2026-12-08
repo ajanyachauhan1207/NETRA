@@ -16,12 +16,12 @@ from core.telemetry import record_cache, record_latency
 
 _DEPTH_INSTRUCTIONS = {
     "concise": (
-        "Response depth: CONCISE. Give a direct, high-signal answer in 2-5 crisp sentences or bullet points. "
-        "No filler, no unnecessary introduction."
+        "Response depth: CONCISE. Give a very simple, direct answer in 1-3 short sentences. "
+        "Plain language, zero filler."
     ),
     "balanced": (
-        "Response depth: BALANCED. Provide a clear, well-structured answer with useful context, "
-        "short headings or bullets where helpful, and zero fluff."
+        "Response depth: BALANCED. Give a simple, clear, easy-to-read answer in plain language. "
+        "Use short sentences or a few brief bullets. Avoid long walls of text or jargon."
     ),
     "detailed": (
         "Response depth: DETAILED. Provide a comprehensive, structured report with an Executive Summary, "

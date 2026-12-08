@@ -465,9 +465,11 @@ def create_task(body: TaskRequest) -> TaskResponse:
     if body.depth in ("concise", "detailed"):
         task_text = (
             f"{body.task}\n\n[Response depth: {body.depth}. "
-            + ("Be direct and brief." if body.depth == "concise" else "Provide structured depth and examples.")
+            + ("Be very simple, direct, and brief." if body.depth == "concise" else "Provide structured depth and examples.")
             + "]"
         )
+    else:
+        task_text = f"{body.task}\n\n[Response depth: balanced. Keep the answer simple, clear, and easy to read.]"
     if body.agent is not None:
         mod = AGENTS.get(body.agent) or get_plugin_module(body.agent)
         if mod is None:

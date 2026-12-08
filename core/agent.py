@@ -104,8 +104,14 @@ class BaseAgent:
         start = time.time()
         steps: list[Step] = []
         tokens = errors = 0
+        style_note = (
+            ""
+            if "[Response depth: detailed" in task
+            else "\n\nOutput style: Keep your final answer simple, clear, and direct in plain language. "
+            "Use short sentences or brief bullets, avoid verbose tool-by-tool logs, and give only the essential result."
+        )
         config = types.GenerateContentConfig(
-            system_instruction=self.system_prompt,
+            system_instruction=self.system_prompt + style_note,
             tools=list(self.tools.values()) or None,
             automatic_function_calling=types.AutomaticFunctionCallingConfig(
                 disable=True
