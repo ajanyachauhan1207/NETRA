@@ -43,8 +43,9 @@ function EyeRig({ onClickEye }: RigProps) {
     camera.position.z = THREE.MathUtils.lerp(camera.position.z, eng.current.cameraZ, Math.min(1, dt * 3));
 
     if (groupRef.current) {
-      groupRef.current.rotation.y = eng.gaze.x * 0.28;
-      groupRef.current.rotation.x = -eng.gaze.y * 0.22;
+      // Restrained central eye rotation; outer mechanical rings & particles carry stronger parallax
+      groupRef.current.rotation.y = eng.gaze.x * 0.15;
+      groupRef.current.rotation.x = -eng.gaze.y * 0.12;
       const scale = Math.max(0.05, eng.startupProgress * (1 - eng.closingProgress * 0.85));
       groupRef.current.scale.setScalar(scale);
     }

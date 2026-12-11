@@ -12,18 +12,32 @@ _MAX_SHADOW = 200
 
 
 class NICShadowRecord(BaseModel):
+    request_id: str | None = None
     ts: float
     task_preview: str
     nic_intent: str
     nic_agents: list[str]
+    predicted_agent: str | None = None
+    actual_selected_agent: str | None = None
     nic_tier: str
+    actual_model_tier: str | None = None
     nic_search: str
+    actual_search_strategy: str | None = None
     nic_confidence: float
+    confidence_band: str | None = None
+    is_ood: bool | None = None
+    predicted_latency_ms: float | None = None
+    actual_latency_ms: float | None = None
+    predicted_tokens: int | None = None
+    actual_tokens: int | None = None
+    fallback_status: str | None = None
     legacy_agent: str
     legacy_tier: str
     agreed_agent: bool
     agreed_tier: bool
+    agreed_search: bool | None = None
     routing_latency_ms: float
+    deployment_mode: str = "shadow"
 
 
 def record_shadow_comparison(

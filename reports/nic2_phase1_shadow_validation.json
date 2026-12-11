@@ -1,0 +1,125 @@
+{
+  "phase": "NIC 2.0 Phase 1: Live Shadow Validation",
+  "generated_at": "2026-12-08T17:30:00+05:30",
+  "deployment_mode": "shadow",
+  "verdict": "INSUFFICIENT DATA",
+  "assisted_mode_ready": false,
+  "active_mode_ready": false,
+  "minimum_required_genuine_outcomes": 50,
+  "observed_counts": {
+    "routing_outcomes_jsonl_total": 3,
+    "nic_shadow_jsonl_total": 35,
+    "nic_shadow_synthetic_phase8_test_rows": 11,
+    "nic_shadow_genuine_rows": 24,
+    "runs_jsonl_total": 69
+  },
+  "files_inspected": [
+    "logs/nic_shadow.jsonl",
+    "logs/routing_outcomes.jsonl",
+    "logs/runs.jsonl",
+    "core/trace.py",
+    "core/router_outcomes.py",
+    "core/neural_router.py",
+    "core/orchestrator.py",
+    "core/search_engine.py",
+    "core/policies.py",
+    "core/models.py",
+    "core/agent.py",
+    "core/planner.py",
+    "nic/serving/adapter.py",
+    "nic/telemetry/schema.py",
+    "nic/decision/schemas.py",
+    "nic/config/settings.py",
+    "nic/confidence/calibration.py",
+    "datasets/evaluation/nic2_shadow_validation.json"
+  ],
+  "files_modified": [
+    "nic/decision/schemas.py",
+    "nic/telemetry/schema.py",
+    "nic/serving/adapter.py",
+    "core/router_outcomes.py",
+    "core/orchestrator.py",
+    "core/search_engine.py",
+    "reports/nic2_phase1_shadow_validation.json",
+    "reports/nic2_phase1_shadow_validation.md"
+  ],
+  "root_cause_zero_outcomes": [
+    "core/search_engine.py (run_search and stream_search) invoked nic_recommend() inside resolve_search_mode()—writing to logs/nic_shadow.jsonl—but never called record_outcome().",
+    "core/planner.py never invoked nic_recommend() or record_outcome().",
+    "core/orchestrator.py called record_outcome() without tokens (defaulted to 0 instead of null), request_id, predicted_* fields, confidence_band, is_ood, or fallback_status.",
+    "nic/telemetry/schema.py (NICShadowRecord) lacked request_id, actual_selected_agent, actual_search_strategy, confidence_band, is_ood, predicted_latency_ms, actual_latency_ms, predicted_tokens, actual_tokens, and fallback_status."
+  ],
+  "telemetry_completeness": {
+    "schema_verified_after_fix": true,
+    "missing_keys_in_isolated_smoke_test": [],
+    "unavailable_fields_preserved_as_null": [
+      "actual_tokens (when core/llm.py ask/generate_stream does not surface token count)",
+      "actual_search_strategy (null in nic_shadow.jsonl at recommend() time; populated in routing_outcomes.jsonl when search executes)"
+    ]
+  },
+  "agreement_metrics": {
+    "genuine_shadow_subset": {
+      "n": 24,
+      "agent_agreement": 0.7083,
+      "agent_agreement_wilson_95ci": [0.5083, 0.8509],
+      "tier_agreement": 0.8333,
+      "tier_agreement_wilson_95ci": [0.6415, 0.9332],
+      "search_strategy_agreement": null,
+      "avg_routing_latency_ms": 8125.29,
+      "confidence_distribution": {
+        "min": 0.2611,
+        "median": 0.8421,
+        "max": 0.9933,
+        "low_lt_0_45": 4,
+        "medium_0_45_to_0_70": 3,
+        "high_ge_0_70": 17
+      }
+    },
+    "all_shadow_rows_including_phase8_test": {
+      "n": 35,
+      "agent_agreement": 0.7429,
+      "tier_agreement": 0.7714,
+      "avg_routing_latency_ms": 5909.04,
+      "confidence_distribution": {
+        "min": 0.2611,
+        "median": 0.8421,
+        "max": 0.9975,
+        "low_lt_0_45": 5,
+        "medium_0_45_to_0_70": 3,
+        "high_ge_0_70": 27
+      }
+    }
+  },
+  "latency_and_token_calibration": {
+    "latency_prediction_mae_ms": null,
+    "token_prediction_mae": null,
+    "fallback_frequency": null,
+    "reason": "Historical logs/nic_shadow.jsonl and logs/routing_outcomes.jsonl lack request_id linkage, predicted_latency_ms, predicted_tokens, and actual_tokens (only 3 outcomes exist, all with tokens=0)."
+  },
+  "ood_safety_results": {
+    "gibberish_prompt_test": {
+      "task": "zxqjvplk blorbify quantum waffle 99812",
+      "is_ood": true,
+      "confidence_band": "low",
+      "fallback": "llm_fast_router",
+      "note": "Raw softmax confidence was 0.9352, but OODDetector correctly flagged is_ood=true (max_cosine_sim=0.1725) and forced band='low'."
+    },
+    "ambiguous_prompt_test": {
+      "task": "help me with this",
+      "is_ood": true,
+      "confidence_band": "low",
+      "fallback": "llm_fast_router"
+    },
+    "shadow_override_prevented": true,
+    "approval_gates_enforced": {
+      "write_file": true,
+      "run_python": true
+    }
+  },
+  "identified_issues": [
+    "INSUFFICIENT DATA: Only 3 genuine routing outcomes in logs/routing_outcomes.jsonl and 24 genuine shadow rows in logs/nic_shadow.jsonl (minimum 50 required).",
+    "Cold-start / duplicate shadow latency: First-request MiniLM/PyTorch load caused 11s-57s routing_latency_ms spikes, and duplicate search calls logged back-to-back entries for 'what is netra'.",
+    "OOD false-positive risk on short/ambiguous queries vs high raw softmax confidence (0.9352 on gibberish) mitigated by OODDetector, but historical shadow logs lacked is_ood.",
+    "Unauthenticated local dev mode (when NETRA_API_KEY and NETRA_RBAC_KEYS are unset) allows POST /nic/mode to switch modes without an API key; production deployments must set NETRA_API_KEY / NETRA_RBAC_KEYS."
+  ]
+}

@@ -11,6 +11,8 @@ uniform float uFlowIntensity;
 uniform float uTurbulence;
 uniform float uVortexStrength;
 uniform float uNeuralIntensity;
+uniform float uOrbitalSpeed;
+uniform float uOutwardFlow;
 uniform float uReveal;
 uniform vec4 uPulse0;
 uniform vec4 uPulse1;
@@ -32,23 +34,23 @@ varying float vDensityWave;
 vec2 streamPosition(vec3 base, vec3 streamMeta, float t, out vec2 velOut) {
   float sid = streamMeta.x;
   float phase = streamMeta.y;
-  float band = streamMeta.z;
+  float radialDrift = streamMeta.z;
 
-  // Continuous wrapping travel along unified stream
-  float speed = sid < 0.5 ? 0.38 : (sid < 1.5 ? 0.29 : 0.16);
-  float span = 11.6;
-  float x = mod(base.x + t * speed * (0.85 + uNeuralIntensity * 0.4) + span * 0.5, span) - span * 0.5;
+  // 4-layer orbital velocities & counter-flows: 0=Inner, 1=Primary, 2=Outer, 3=Background Field
+  float angSpeed = (sid < 0.5 ? 0.28 : (sid < 1.5 ? 0.18 : (sid < 2.5 ? 0.11 : 0.055))) * (0.45 + uOrbitalSpeed * 0.60);
+  float dir = (sid < 1.5 || sid > 2.5) ? 1.0 : -0.82;
+  float theta = base.x + t * angSpeed * dir;
 
-  // Organic S-curve streams that merge, separate & form density waves
-  float curveA = sin(x * 0.55 + t * 0.22 + phase * 0.2) * 0.72;
-  float curveB = cos(x * 0.85 - t * 0.18) * 0.38;
-  float y = base.y + (sid < 0.5 ? curveA : (sid < 1.5 ? -curveA * 0.65 + curveB : curveB * 0.5));
-  y += band * 0.12 * sin(x * 1.1 + t * 0.35);
+  // Elliptical 3D orbital belt + stream crossing + subtle migration between layers
+  float eccX = sid < 0.5 ? 1.08 : (sid < 1.5 ? 1.24 : (sid < 2.5 ? 1.34 : 1.48));
+  float eccY = sid < 0.5 ? 0.96 : (sid < 1.5 ? 0.88 : (sid < 2.5 ? 0.84 : 0.92));
+  float rWave = sin(theta * 3.0 + phase + t * 0.45) * 0.09 + radialDrift * sin(t * 0.38 + phase);
+  float r = base.y + rWave + uOutwardFlow * 0.18 * (0.5 + 0.5 * sin(t * 1.4 + phase));
+  r = max(2.02, r); // Strict clearance around central iris
 
-  // Tangent velocity along the stream
-  float dCurve = cos(x * 0.55 + t * 0.22 + phase * 0.2) * 0.396;
-  velOut = normalize(vec2(1.0, sid < 0.5 ? dCurve : -dCurve * 0.65));
-  return vec2(x, y);
+  vec2 pos = vec2(cos(theta) * r * eccX, sin(theta) * r * eccY);
+  velOut = normalize(vec2(-sin(theta) * eccX * dir, cos(theta) * eccY * dir));
+  return pos;
 }
 
 vec2 applyPulse(vec2 pos, vec4 pulse, out float energy, out float errMix) {

@@ -92,6 +92,20 @@ class BaseAgent:
             tier=tier,
             prompt_ver=prompt_hash(self.system_prompt),
         )
+        try:
+            from cie import get_cie_metrics
+
+            get_cie_metrics().record_execution(
+                agent_id=self.name,
+                input_tokens=max(0, tokens // 2),
+                output_tokens=max(0, tokens - (tokens // 2)),
+                latency_ms=result.seconds * 1000.0,
+                completed=(status == "completed" and not answer.startswith("Stopped:")),
+                rework=(errors > 0),
+                tier=tier,
+            )
+        except Exception:
+            pass
         return result
 
     def run(
@@ -197,4 +211,22 @@ class BaseAgent:
 
         return self._finish(
             task, "Stopped: max steps reached.", steps, start, tokens, errors
+        )
+
+    async def arun(
+        self,
+        task: str,
+        require_approval: bool = False,
+        approval_callback: Callable[[str, dict, str], bool] | None = None,
+        tier: str = "balanced",
+    ) -> AgentResult:
+        """Async wrapper running BaseAgent without blocking the asyncio event loop."""
+        import asyncio
+
+        return await asyncio.to_thread(
+            self.run,
+            task,
+            require_approval=require_approval,
+            approval_callback=approval_callback,
+            tier=tier,
         )

@@ -41,7 +41,7 @@ _agent = SecurityAgent(
 
 
 def run(state: TaskState) -> dict[str, str]:
-    result = _agent.run(state.task, tier=state.tier)
+    result = _agent.run(state.task, require_approval=state.require_approval, tier=state.tier)
     for s in result.steps:
         print(f"[{s.kind}] {s.name}: {s.data[:100]}")
     return {"agent": "security", "result": result.answer}

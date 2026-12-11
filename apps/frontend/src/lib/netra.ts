@@ -171,6 +171,39 @@ export type MemoryHit = {
   score?: number;
 };
 
+export type RAGDocument = {
+  doc_id: string;
+  filename: string;
+  doc_type: string;
+  namespace: string;
+  version: number;
+  chunk_count: number;
+  bytes: number;
+  status: string;
+  created_at: string;
+};
+
+export type RAGCitation = {
+  doc_id: string;
+  filename: string;
+  section: string;
+  page?: number | null;
+  excerpt: string;
+  score: number;
+  namespace: string;
+};
+
+export type RAGSearchResponse = {
+  query: string;
+  chunks_retrieved: number;
+  iterations_used: number;
+  retrieval_method: string;
+  sufficient_evidence: boolean;
+  citations: RAGCitation[];
+  latency_ms: number;
+  cache_hit: boolean;
+};
+
 export type GraphEdge = {
   src: string;
   relation: string;
@@ -353,6 +386,25 @@ export const netraApi = {
       body: JSON.stringify({ approved, note }),
     }),
   listAudit: (limit = 40) => apiFetch<{ entries: AuditEntry[] }>(`/admin/audit?limit=${limit}`),
+  listRagDocs: (namespace?: string) =>
+    apiFetch<{ documents: RAGDocument[]; count: number }>(
+      namespace ? `/rag/documents?namespace=${encodeURIComponent(namespace)}` : '/rag/documents'
+    ),
+  uploadRagDoc: (filename: string, content_b64: string, namespace = 'knowledge_rag') =>
+    apiFetch<{ document: RAGDocument; duplicate: boolean }>('/rag/upload', {
+      method: 'POST',
+      body: JSON.stringify({ filename, content_b64, namespace }),
+    }),
+  deleteRagDoc: (docId: string) =>
+    apiFetch<{ deleted: boolean; doc_id: string }>(`/rag/documents/${encodeURIComponent(docId)}`, {
+      method: 'DELETE',
+    }),
+  searchRag: (query: string, agent_id = 'research', top_k = 5) =>
+    apiFetch<RAGSearchResponse>('/rag/search', {
+      method: 'POST',
+      body: JSON.stringify({ query, agent_id, top_k }),
+    }),
+  indexProjectRag: () => apiFetch<{ indexed: number; skipped: number }>('/rag/index-project', { method: 'POST' }),
 };
 
 export function streamJob(

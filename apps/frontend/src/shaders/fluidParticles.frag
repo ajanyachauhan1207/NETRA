@@ -1,5 +1,7 @@
 uniform vec3 uPrimary;
+uniform vec3 uSecondary;
 uniform vec3 uAccent;
+uniform vec3 uSilver;
 uniform float uGlowIntensity;
 
 varying vec3 vNormal;
@@ -22,24 +24,25 @@ void main() {
   float spec = pow(max(dot(N, H1), 0.0), 18.0);
   float fresnel = pow(1.0 - max(dot(N, V), 0.0), 2.2);
 
-  vec3 cCyan   = uPrimary;
-  vec3 cIce    = vec3(0.74, 0.92, 1.0);
-  vec3 cSilver = vec3(0.58, 0.74, 0.88);
-  vec3 cOcean  = vec3(0.06, 0.26, 0.52);
-  vec3 cGold   = uAccent;
-  vec3 cError  = vec3(0.95, 0.32, 0.16);
+  // Subtle Milky Way particle palette: deep navy, icy blue, warm starlight & gentle mode accent
+  vec3 cPrimary   = mix(vec3(0.45, 0.68, 0.96), uPrimary, 0.35);
+  vec3 cSecondary = mix(vec3(0.05, 0.12, 0.28), uSecondary, 0.30);
+  vec3 cSilver    = mix(vec3(0.88, 0.93, 1.00), uSilver, 0.35);
+  vec3 cAccent    = mix(vec3(0.65, 0.78, 0.98), uAccent, 0.30);
+  vec3 cError     = vec3(0.85, 0.28, 0.20);
 
-  vec3 baseCol = mix(cOcean, cCyan, smoothstep(0.0, 0.52, vTone));
-  baseCol = mix(baseCol, cSilver, smoothstep(0.52, 0.76, vTone));
-  baseCol = mix(baseCol, cIce, smoothstep(0.76, 0.91, vTone));
-  baseCol = mix(baseCol, cGold, smoothstep(0.91, 1.0, vTone));
+  vec3 baseCol = mix(cSecondary * 1.25, cPrimary, smoothstep(0.0, 0.55, vTone));
+  baseCol = mix(baseCol, cSilver, smoothstep(0.55, 0.85, vTone));
+  baseCol = mix(baseCol, cAccent, smoothstep(0.85, 1.0, vTone));
 
-  vec3 lit = baseCol * (0.45 + diff * 0.85 + vDensityWave * 0.22);
-  lit += mix(cIce, cGold, smoothstep(0.88, 1.0, vTone)) * spec * 0.95;
-  lit += cCyan * fresnel * 0.38;
-  lit += baseCol * vEnergy * 0.5;
+  // Restrained luminosity so particles complement the Milky Way and central iris
+  float glint = smoothstep(0.76, 1.0, vTone) * spec;
+  vec3 lit = baseCol * (0.32 + diff * 0.62 + vDensityWave * 0.18);
+  lit += mix(cSilver, cAccent, smoothstep(0.86, 1.0, vTone)) * glint * 0.95;
+  lit += cPrimary * fresnel * 0.24;
+  lit += baseCol * vEnergy * 0.52;
   lit = mix(lit, cError, vErrorMix);
 
-  float alpha = clamp(vAlpha * uGlowIntensity * (0.75 + spec * 0.4), 0.0, 0.92);
+  float alpha = clamp(vAlpha * uGlowIntensity * (0.44 + glint * 0.50), 0.0, 0.72);
   gl_FragColor = vec4(lit, alpha);
 }

@@ -4,6 +4,7 @@ from pathlib import Path
 import threading
 import time
 from typing import Any
+import uuid
 
 import numpy as np
 import torch
@@ -200,8 +201,10 @@ class NICServingAdapter:
 
         routing_ms = round((time.perf_counter() - t0) * 1000.0, 3)
         fallback = "direct" if band == "high" else ("keyword_tiebreak" if band == "medium" else "llm_fast_router")
+        req_id = req.request_id or uuid.uuid4().hex[:12]
 
         rec = NICRecommendation(
+            request_id=req_id,
             intent=intent,
             agents=agents,
             model_tier=tier,  # type: ignore[arg-type]
@@ -222,20 +225,35 @@ class NICServingAdapter:
         )
 
         if cfg.deployment_mode == "shadow":
+            is_ood = bool(uncertainty.get("is_ood", False))
             record_shadow_comparison(
                 NICShadowRecord(
+                    request_id=req_id,
                     ts=time.time(),
                     task_preview=req.task[:120],
                     nic_intent=rec.intent,
                     nic_agents=rec.agents,
+                    predicted_agent=rec.agents[0] if rec.agents else None,
+                    actual_selected_agent=legacy_agent,
                     nic_tier=rec.model_tier,
+                    actual_model_tier=req.explicit_tier or legacy_tier,
                     nic_search=rec.search_strategy,
+                    actual_search_strategy=None,
                     nic_confidence=rec.confidence,
+                    confidence_band=rec.confidence_band,
+                    is_ood=is_ood,
+                    predicted_latency_ms=rec.predicted_latency_ms,
+                    actual_latency_ms=None,
+                    predicted_tokens=rec.predicted_tokens,
+                    actual_tokens=None,
+                    fallback_status=rec.fallback_recommendation,
                     legacy_agent=legacy_agent,
                     legacy_tier=legacy_tier,
                     agreed_agent=(legacy_agent in rec.agents),
-                    agreed_tier=(legacy_tier == rec.model_tier),
+                    agreed_tier=((req.explicit_tier or legacy_tier) == rec.model_tier),
+                    agreed_search=None,
                     routing_latency_ms=routing_ms,
+                    deployment_mode=cfg.deployment_mode,
                 ),
                 log_path=cfg.shadow_log_path,
             )

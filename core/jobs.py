@@ -125,7 +125,9 @@ def _execute(rec: JobRecord, require_approval: bool) -> None:
                 out = run_task(rec.task, require_approval=require_approval).model_dump()
             else:
                 out = run_plan(rec.task)
-        if rec.cancel_event.is_set():
+        if rec.status == "paused":
+            pass
+        elif rec.cancel_event.is_set():
             rec.status = "cancelled"
         else:
             rec.result = out
@@ -182,10 +184,39 @@ def cancel_job(job_id: str) -> JobRecord:
     if rec.future and rec.future.cancel():
         rec.status = "cancelled"
         rec.finished_at = _now()
-    elif rec.status in ("queued", "running"):
+    elif rec.status in ("queued", "running", "paused"):
         rec.status = "cancelled"
         rec.finished_at = _now()
     _save(rec)
+    return rec
+
+
+def pause_job(job_id: str) -> JobRecord:
+    """Pause a queued or running job while preserving persistent checkpoints."""
+    rec = get_job(job_id)
+    if rec is None:
+        raise KeyError(f"Unknown job_id: {job_id}")
+    rec.cancel_event.set()
+    if rec.status in ("queued", "running"):
+        rec.status = "paused"
+        _save(rec)
+    return rec
+
+
+def resume_job(job_id: str, require_approval: bool = False) -> JobRecord:
+    """Resume a paused or interrupted job from its persisted state/checkpoints."""
+    rec = get_job(job_id)
+    if rec is None:
+        raise KeyError(f"Unknown job_id: {job_id}")
+    if rec.status == "completed":
+        return rec
+    rec.cancel_event.clear()
+    rec.status = "queued"
+    rec.finished_at = ""
+    _save(rec)
+    with _LOCK:
+        _ACTIVE[job_id] = rec
+    rec.future = _EXECUTOR.submit(_execute, rec, require_approval)
     return rec
 
 

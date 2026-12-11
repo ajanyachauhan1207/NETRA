@@ -11,9 +11,10 @@ export function Iris() {
   const uniforms = useMemo(
     () => ({
       uTime: { value: 0 },
-      uPrimary: { value: new THREE.Color('#7dd3fc') },
-      uSecondary: { value: new THREE.Color('#1b3654') },
-      uAccent: { value: new THREE.Color('#e2a84b') },
+      uPrimary: { value: new THREE.Color('#1e66ff') },
+      uSecondary: { value: new THREE.Color('#071633') },
+      uDeepTrough: { value: new THREE.Color('#051230') },
+      uAccent: { value: new THREE.Color('#e69d2c') },
       uSilver: { value: new THREE.Color('#dbeafe') },
       uIntensity: { value: 0.42 },
       uSpeed: { value: 0.55 },
@@ -24,6 +25,7 @@ export function Iris() {
       uPupilRadius: { value: 0.27 },
       uErrorMode: { value: 0.0 },
       uNexusMix: { value: 0.0 },
+      uNebulaMix: { value: 1.0 },
       uNeuralMix: { value: 1.0 },
       uReveal: { value: 1.0 },
     }),
@@ -55,6 +57,7 @@ export function Iris() {
     mat.uniforms.uTime.value = clock.getElapsedTime();
     mat.uniforms.uPrimary.value.copy(eng.iris.primary);
     mat.uniforms.uSecondary.value.copy(eng.iris.secondary);
+    mat.uniforms.uDeepTrough.value.copy(eng.iris.deepTrough);
     mat.uniforms.uAccent.value.copy(eng.iris.accent);
     mat.uniforms.uSilver.value.copy(eng.iris.silver);
     mat.uniforms.uIntensity.value = eng.iris.neuralIntensity;
@@ -62,6 +65,7 @@ export function Iris() {
     mat.uniforms.uPupilRadius.value = 0.265 * eng.iris.pupilSize;
     mat.uniforms.uErrorMode.value = eng.iris.activeDesign === 'ragnar' || eng.currentState === 'error' ? 1.0 : 0.0;
     mat.uniforms.uNexusMix.value = eng.iris.nexusMix;
+    mat.uniforms.uNebulaMix.value = eng.iris.nebulaMix;
     mat.uniforms.uNeuralMix.value = eng.iris.neuralMix;
     mat.uniforms.uReveal.value = eng.startupProgress * (1.0 - eng.closingProgress);
 

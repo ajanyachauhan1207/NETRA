@@ -679,6 +679,209 @@ def plugins_list() -> dict:
     return {"plugins": items, "count": len(items)}
 
 
+@app.get("/cie/metrics", dependencies=[Depends(_require_viewer)])
+def cie_metrics() -> dict:
+    """Return Context Intelligence Engine (CIE) token, compression, and cost metrics."""
+    from cie import get_cie_metrics
+
+    return get_cie_metrics().snapshot()
+
+
+@app.get("/cie/profiles", dependencies=[Depends(_require_viewer)])
+def cie_profiles() -> dict:
+    """Return configured CIE context profiles for all specialist agents."""
+    from cie import list_agent_profiles
+
+    return {"profiles": list_agent_profiles()}
+
+
+class OrchestrateV2Request(BaseModel):
+    task: str
+    has_attachments: bool = False
+    idempotency_key: str | None = None
+
+
+@app.post("/v2/orchestrate", dependencies=[Depends(_require_runner)])
+async def orchestrate_v2(body: OrchestrateV2Request) -> dict:
+    """Run NETRA 2.0 pipeline (NIC -> NMO -> Async ExecutionEngine)."""
+    if not body.task.strip():
+        raise HTTPException(status_code=400, detail="task is required")
+    from core.execution_engine import ExecutionEngine
+    from nmo import get_nmo_engine
+
+    plan = get_nmo_engine().build_plan(body.task, has_attachments=body.has_attachments)
+    result = await ExecutionEngine().execute_plan(plan, idempotency_key=body.idempotency_key)
+    return {"plan": plan.model_dump(), **result}
+
+
+@app.post("/v2/orchestrate/stream", dependencies=[Depends(_require_runner)])
+async def orchestrate_v2_stream(body: OrchestrateV2Request):
+    """Stream NETRA 2.0 orchestration events via SSE."""
+    from core.streaming import stream_orchestration
+
+    return StreamingResponse(
+        stream_orchestration(body.task, has_attachments=body.has_attachments, idempotency_key=body.idempotency_key),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@app.get("/v2/models", dependencies=[Depends(_require_viewer)])
+def models_v2() -> dict:
+    """Return ModelRegistry catalog and ModelGateway circuit-breaker health."""
+    from core.model_gateway import get_model_gateway
+
+    return get_model_gateway().health_status()
+
+
+@app.get("/v2/observability", dependencies=[Depends(_require_viewer)])
+def observability_v2() -> dict:
+    """Return NETRA 2.0 p50/p95/p99 latency, token, cost, cache, and failure metrics."""
+    from core.observability import get_observability
+
+    return get_observability().snapshot()
+
+
+@app.get("/v2/tools", dependencies=[Depends(_require_viewer)])
+def tools_v2() -> dict:
+    """Return centralized ToolRegistry schemas, permissions, and limits."""
+    from core.tool_registry import get_tool_registry
+
+    return {"tools": get_tool_registry().list_tools()}
+
+
+@app.get("/v2/resources", dependencies=[Depends(_require_viewer)])
+def resources_v2() -> dict:
+    """Return AdaptiveResourceManager concurrency, backpressure, and cost state."""
+    from core.resource_manager import get_resource_manager
+
+    return get_resource_manager().snapshot()
+
+
+class AutonomousRequest(BaseModel):
+    goal: str
+    domain: str = "software"
+    max_iterations: int = 3
+
+
+@app.post("/v2/autonomous", dependencies=[Depends(_require_runner)])
+async def autonomous_v2(body: AutonomousRequest) -> dict:
+    """Run bounded Plan -> Execute -> Test -> Evaluate -> Correct autonomous loop."""
+    from nmo.autonomous_loop import AutonomousExecutor
+
+    if not body.goal.strip():
+        raise HTTPException(status_code=400, detail="goal is required")
+    return await AutonomousExecutor(max_iterations=body.max_iterations).run(body.goal, domain=body.domain)
+
+
+@app.post("/v2/jobs/{job_id}/pause", response_model=JobStatus, dependencies=[Depends(_require_runner)])
+def pause_job_route(job_id: str) -> JobStatus:
+    """Pause a durable background job while preserving checkpoints."""
+    from core.jobs import pause_job
+
+    try:
+        return _to_job_status(pause_job(job_id))
+    except KeyError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+@app.post("/v2/jobs/{job_id}/resume", response_model=JobStatus, dependencies=[Depends(_require_runner)])
+def resume_job_route(job_id: str) -> JobStatus:
+    """Resume a paused or interrupted durable background job."""
+    from core.jobs import resume_job
+
+    try:
+        return _to_job_status(resume_job(job_id))
+    except KeyError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+class RAGUploadRequest(BaseModel):
+    filename: str
+    content_b64: str
+    namespace: str = "knowledge_rag"
+    tags: list[str] = []
+
+
+class RAGSearchRequest(BaseModel):
+    query: str
+    agent_id: str = "research"
+    top_k: int = 5
+
+
+@app.post("/rag/upload", dependencies=[Depends(_require_runner)])
+def rag_upload(body: RAGUploadRequest) -> dict:
+    """Ingest a document into persistent Hybrid RAG storage with secret & duplicate checks."""
+    import base64
+    from rag import extract_and_link_entities, get_rag_store
+    from rag.ingestion import parse_document_bytes
+
+    try:
+        raw = base64.b64decode(body.content_b64, validate=True)
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid base64 content")
+    ns = body.namespace if body.namespace in ("conversation_memory", "knowledge_rag", "project_rag") else "knowledge_rag"
+    try:
+        doc, is_dup = get_rag_store().ingest_bytes(filename=body.filename, raw=raw, namespace=ns, tags=body.tags)  # type: ignore[arg-type]
+        if not is_dup:
+            _, clean = parse_document_bytes(body.filename, raw)
+            extract_and_link_entities(doc.doc_id, doc.filename, clean)
+        return {"document": doc.model_dump(), "duplicate": is_dup}
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.get("/rag/documents", dependencies=[Depends(_require_viewer)])
+def rag_list_documents(namespace: str | None = None) -> dict:
+    """List indexed RAG documents across namespaces."""
+    from rag import get_rag_store
+
+    ns = namespace if namespace in ("conversation_memory", "knowledge_rag", "project_rag") else None
+    docs = [d.model_dump() for d in get_rag_store().list_documents(namespace=ns)]  # type: ignore[arg-type]
+    return {"documents": docs, "count": len(docs)}
+
+
+@app.delete("/rag/documents/{doc_id}", dependencies=[Depends(_require_runner)])
+def rag_delete_document(doc_id: str) -> dict:
+    """Delete an indexed RAG document and its chunks."""
+    from rag import get_rag_store
+
+    ok = get_rag_store().delete_document(doc_id)
+    if not ok:
+        raise HTTPException(status_code=404, detail="Document not found")
+    return {"deleted": True, "doc_id": doc_id}
+
+
+@app.post("/rag/search", dependencies=[Depends(_require_viewer)])
+def rag_search(body: RAGSearchRequest) -> dict:
+    """Run decision-gated Hybrid Agentic RAG retrieval with citations."""
+    from rag import agentic_retrieve
+
+    return agentic_retrieve(body.query, agent_id=body.agent_id, top_k=max(1, min(body.top_k, 15))).model_dump()
+
+
+@app.post("/rag/index-project", dependencies=[Depends(_require_admin)])
+def rag_index_project() -> dict:
+    """Incrementally index repository files into project_rag."""
+    from rag import index_project_files
+
+    return index_project_files()
+
+
+@app.get("/rag/metrics", dependencies=[Depends(_require_viewer)])
+def rag_metrics() -> dict:
+    """Return RAG embedding, retrieval, cache, and document metrics."""
+    from rag import get_embedding_service, get_hybrid_retriever, get_rag_store
+
+    docs = get_rag_store().list_documents()
+    return {
+        "document_count": len(docs),
+        "store_version": get_rag_store().version,
+        "embeddings": get_embedding_service().stats(),
+        "retriever": get_hybrid_retriever().stats(),
+    }
+
+
 @app.post("/plugins/reload", dependencies=[Depends(_require_admin)])
 def plugins_reload() -> dict:
     """Reload custom agent plugins from plugins/."""

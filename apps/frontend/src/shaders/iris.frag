@@ -1,6 +1,7 @@
 uniform float uTime;
 uniform vec3 uPrimary;
 uniform vec3 uSecondary;
+uniform vec3 uDeepTrough;
 uniform vec3 uAccent;
 uniform vec3 uSilver;
 uniform float uIntensity;
@@ -11,6 +12,7 @@ uniform float uWaveDirection;
 uniform float uPupilRadius;
 uniform float uErrorMode;
 uniform float uNexusMix;
+uniform float uNebulaMix;
 uniform float uNeuralMix;
 uniform float uReveal;
 
@@ -47,6 +49,24 @@ float fbm(vec2 p) {
     a *= 0.5;
   }
   return v;
+}
+
+vec3 aetherNebulaColor(float angle, float r, float warp) {
+  float flow = fbm(vec2(cos(angle) * 2.1 + r * 1.5, sin(angle) * 2.1 - warp * 2.2) + uTime * 0.025);
+  vec3 cTeal     = vec3(0.027, 0.337, 0.353); // #07565A
+  vec3 cCyan     = vec3(0.086, 0.549, 0.604); // #168C9A
+  vec3 cSapphire = vec3(0.278, 0.494, 0.682); // #477EAE
+  vec3 cLavender = vec3(0.545, 0.475, 0.663); // #8B79A9
+  vec3 cRose     = vec3(0.847, 0.475, 0.522); // #D87985
+  vec3 cEmber    = vec3(0.780, 0.357, 0.212); // #C75B36
+
+  float s = fract((angle + 3.14159265) / 6.2831853 + warp * 0.45 + flow * 0.35);
+  vec3 col = mix(cTeal, cCyan, smoothstep(0.0, 0.28, s));
+  col = mix(col, cSapphire, smoothstep(0.24, 0.50, s));
+  col = mix(col, cLavender, smoothstep(0.46, 0.72, s));
+  col = mix(col, cRose, smoothstep(0.68, 0.86, s) * 0.75);
+  col = mix(col, cEmber, smoothstep(0.82, 0.96, s) * 0.65);
+  return mix(col, cCyan, smoothstep(0.55, 0.85, flow) * 0.45);
 }
 
 vec3 nexusSectorColor(float angle, float r, float warp) {
@@ -136,17 +156,17 @@ void main() {
   float collaretteRadius = 0.41 + (warp - 0.5) * 0.08 + 0.018 * sin(angle * 11.0 + uTime * 0.28);
   float collarette = exp(-pow((r - collaretteRadius) * 13.5, 2.0));
 
-  vec3 effectivePrimary = mix(uPrimary, nexusSectorColor(angle, r, warp), uNexusMix);
-  float radialMix = smoothstep(uPupilRadius, 0.92, r);
-  vec3 deepViolet = vec3(0.11, 0.13, 0.38);
+  vec3 effectivePrimary = mix(uPrimary, aetherNebulaColor(angle, r, warp), uNebulaMix * 0.92);
+  effectivePrimary = mix(effectivePrimary, nexusSectorColor(angle, r, warp), uNexusMix);
+  float radialMix = smoothstep(uPupilRadius, 0.90, r);
 
-  vec3 stroma = mix(uSecondary * 0.62, effectivePrimary, radialMix * 0.86);
-  stroma = mix(deepViolet * 0.55, stroma, deepTroughAO);
-  stroma = mix(stroma, uSilver, smoothstep(0.70, 0.98, hC) * 0.32);
-  stroma = mix(stroma, uAccent, collarette * 0.82);
-  stroma *= (0.34 + 0.96 * hC) * furrows * diffuse;
-  stroma *= clamp(0.72 + vElevation * 9.0, 0.42, 1.28);
-  stroma += mix(uSilver, effectivePrimary, 0.5) * spec * smoothstep(0.55, 0.95, hC);
+  vec3 stroma = mix(uSecondary * 0.85, effectivePrimary, radialMix * 0.95);
+  stroma = mix(uDeepTrough * 0.85, stroma, deepTroughAO);
+  stroma = mix(stroma, uSilver, smoothstep(0.62, 0.96, hC) * 0.44);
+  stroma = mix(stroma, uAccent, collarette * 0.94);
+  stroma *= (0.36 + 1.06 * hC) * furrows * diffuse;
+  stroma *= clamp(0.74 + vElevation * 9.5, 0.44, 1.35);
+  stroma += mix(uSilver, effectivePrimary, 0.35) * spec * 1.20 * smoothstep(0.50, 0.95, hC);
 
   // Layer B + Traceable Neural Impulses
   float rNorm = clamp((r - uPupilRadius) / max(0.05, 0.97 - uPupilRadius), 0.0, 1.0);
@@ -183,16 +203,16 @@ void main() {
   float trailSum = (pMain.y + pCluster.y + pBranch.y + surgeTrail) * fibreConduit * uNeuralMix;
   float afterSum = (pMain.z + pCluster.z + pBranch.z) * fibreConduit * uNeuralMix;
 
-  float goldChance = step(0.80, hash1(fibreId * 19.1));
-  vec3 coreWhite = vec3(0.95, 0.99, 1.0);
-  vec3 glowCol = mix(effectivePrimary, uAccent, goldChance * 0.65);
+  float goldChance = step(0.74, hash1(fibreId * 19.1));
+  vec3 coreWhite = vec3(1.0, 0.96, 0.88);
+  vec3 glowCol = mix(effectivePrimary, uAccent, goldChance * 0.72);
   if (uErrorMode > 0.5) {
-    glowCol = mix(vec3(0.98, 0.24, 0.14), vec3(0.98, 0.62, 0.16), hash1(subFibreId));
-    coreWhite = vec3(1.0, 0.85, 0.65);
+    glowCol = mix(vec3(0.88, 0.32, 0.22), vec3(0.95, 0.62, 0.14), hash1(subFibreId));
+    coreWhite = vec3(1.0, 0.86, 0.68);
   }
 
-  stroma += glowCol * (trailSum * 0.95 + afterSum * 0.55);
-  stroma += coreWhite * coreSum * 1.55;
+  stroma += glowCol * (trailSum * 1.35 + afterSum * 0.72);
+  stroma += coreWhite * coreSum * 2.15;
 
   // Layer 5 — Outer iris boundary localized energy fluctuations
   float limbusZone = exp(-pow((r - 0.91) * 18.0, 2.0));

@@ -1,6 +1,6 @@
-import { useMemo, useState } from 'react';
-import { Layers3, Network, Radar, Search, ZoomIn, ZoomOut, RotateCcw } from 'lucide-react';
-import { netraApi, type GraphSummary, type MemoryHit } from '../lib/netra';
+import { useEffect, useMemo, useState } from 'react';
+import { Layers3, Network, Radar, Search, ZoomIn, ZoomOut, RotateCcw, Upload, Trash2, Database } from 'lucide-react';
+import { netraApi, type GraphSummary, type MemoryHit, type RAGDocument, type RAGSearchResponse } from '../lib/netra';
 
 type Props = {
   memoryStats: { total_chunks: number; by_kind: Record<string, number> } | null;
@@ -18,6 +18,54 @@ export function MemoryPanel({ memoryStats, graph, onRefresh }: Props) {
   const [graphFilter, setGraphFilter] = useState('');
   const [selectedNode, setSelectedNode] = useState<string | null>(null);
   const [zoom, setZoom] = useState(1);
+
+  const [ragDocs, setRagDocs] = useState<RAGDocument[]>([]);
+  const [ragNs, setRagNs] = useState('knowledge_rag');
+  const [ragQuery, setRagQuery] = useState('');
+  const [ragResult, setRagResult] = useState<RAGSearchResponse | null>(null);
+  const [ragBusy, setRagBusy] = useState(false);
+
+  async function refreshRagDocs(ns = ragNs) {
+    try {
+      const res = await netraApi.listRagDocs(ns === 'all' ? undefined : ns);
+      setRagDocs(res.documents || []);
+    } catch {
+      setRagDocs([]);
+    }
+  }
+
+  useEffect(() => {
+    void refreshRagDocs(ragNs);
+  }, [ragNs]);
+
+  async function handleRagUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setRagBusy(true);
+    try {
+      const buf = await file.arrayBuffer();
+      const bytes = new Uint8Array(buf);
+      let bin = '';
+      for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+      const b64 = btoa(bin);
+      await netraApi.uploadRagDoc(file.name, b64, ragNs === 'all' ? 'knowledge_rag' : ragNs);
+      await refreshRagDocs(ragNs);
+    } finally {
+      setRagBusy(false);
+      e.target.value = '';
+    }
+  }
+
+  async function handleRagSearch() {
+    if (!ragQuery.trim()) return;
+    setRagBusy(true);
+    try {
+      const res = await netraApi.searchRag(ragQuery.trim(), 'research', 5);
+      setRagResult(res);
+    } finally {
+      setRagBusy(false);
+    }
+  }
 
   async function handleSearch() {
     if (!query.trim()) return;
@@ -261,6 +309,92 @@ export function MemoryPanel({ memoryStats, graph, onRefresh }: Props) {
                 </div>
               ))}
             </div>
+          </div>
+        )}
+      </div>
+
+      {/* Knowledge Intelligence — Hybrid Agentic RAG */}
+      <div className="graph-inspector" style={{ marginTop: 14 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+          <div className="micro-label" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <Database size={13} /> KNOWLEDGE INTELLIGENCE (HYBRID RAG · {ragDocs.length} DOCS)
+          </div>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+            <select value={ragNs} onChange={(e) => setRagNs(e.target.value)} className="hud-select">
+              <option value="knowledge_rag">Knowledge RAG</option>
+              <option value="project_rag">Project RAG</option>
+              <option value="conversation_memory">Conversation Memory</option>
+              <option value="all">All Layers</option>
+            </select>
+            <label className="hud-btn" style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+              <Upload size={12} /> Upload Doc
+              <input type="file" hidden onChange={handleRagUpload} disabled={ragBusy} />
+            </label>
+            <button
+              type="button"
+              className="hud-btn"
+              disabled={ragBusy}
+              onClick={async () => {
+                setRagBusy(true);
+                try {
+                  await netraApi.indexProjectRag();
+                  await refreshRagDocs(ragNs);
+                } finally {
+                  setRagBusy(false);
+                }
+              }}
+            >
+              Index Project
+            </button>
+          </div>
+        </div>
+
+        <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+          <input
+            value={ragQuery}
+            onChange={(e) => setRagQuery(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && void handleRagSearch()}
+            placeholder="Hybrid RAG search (BM25 + dense vector + RRF citations)..."
+            className="hud-input"
+            style={{ flex: 1 }}
+          />
+          <button type="button" className="hud-btn" onClick={() => void handleRagSearch()} disabled={ragBusy}>
+            <Search size={12} /> Retrieve
+          </button>
+        </div>
+
+        {ragResult && (
+          <div style={{ marginTop: 10, fontSize: 12 }}>
+            <div className="micro-label">
+              RETRIEVAL: {ragResult.retrieval_method} · {ragResult.chunks_retrieved} CHUNKS · {ragResult.latency_ms} ms
+              {ragResult.cache_hit ? ' · CACHE HIT' : ''}
+            </div>
+            {ragResult.citations.map((c, idx) => (
+              <div key={idx} className="relation-chip" style={{ display: 'block', marginTop: 6 }}>
+                <b>[{idx + 1}] {c.filename}</b> ({c.section} · score={c.score}) — {c.excerpt}
+              </div>
+            ))}
+          </div>
+        )}
+
+        {ragDocs.length > 0 && (
+          <div style={{ marginTop: 10, display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+            {ragDocs.slice(0, 12).map((d) => (
+              <span key={d.doc_id} className="relation-chip" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                {d.filename} (v{d.version}, {d.chunk_count}c)
+                <button
+                  type="button"
+                  title="Delete document"
+                  onClick={async () => {
+                    await netraApi.deleteRagDoc(d.doc_id);
+                    await refreshRagDocs(ragNs);
+                  }}
+                  style={{ background: 'none', border: 'none', color: 'inherit', cursor: 'pointer', padding: 0 }}
+                >
+                  <Trash2 size={11} />
+                </button>
+              </span>
+            ))}
           </div>
         )}
       </div>

@@ -32,11 +32,11 @@ const KIND_CODE: Record<ParticlePulseKind, number> = {
 };
 
 function defaultParticleCount(): number {
-  if (typeof window === 'undefined') return 5500;
-  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return 450;
+  if (typeof window === 'undefined') return 9000;
+  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return 800;
   const cores = typeof navigator !== 'undefined' ? navigator.hardwareConcurrency || 8 : 8;
-  if (cores <= 4 || window.innerWidth < 768) return 3200;
-  return 8000;
+  if (cores <= 4 || window.innerWidth < 768) return 5500;
+  return 14000;
 }
 
 export class ParticleFieldController {

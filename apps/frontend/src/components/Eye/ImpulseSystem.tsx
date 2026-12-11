@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import irisVert from '../../shaders/iris.vert?raw';
 import impulseFrag from '../../shaders/impulse.frag?raw';
 import { sharedAnimationEngine } from '../../engine/AnimationEngine';
+import { CosmicStarfield } from './CosmicStarfield';
 import { FluidParticles } from './FluidParticles';
 import { OrbitalRings } from './OrbitalRings';
 
@@ -36,7 +37,10 @@ export function ImpulseSystem() {
 
   return (
     <group>
-      {/* GPU-Accelerated Sand-Like Fluid Particle Environment */}
+      {/* 4-Layer Midnight-Blue Milky Way Starfield & Shooting Star Meteors */}
+      <CosmicStarfield />
+
+      {/* Cursor-Responsive Interactive 3D Cosmic Particle Physics */}
       <FluidParticles />
 
       {/* Radial Fibre-Aligned Volumetric Energy Filaments */}

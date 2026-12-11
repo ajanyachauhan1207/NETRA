@@ -12,6 +12,7 @@ from ddgs import DDGS
 
 from core.llm import ask, generate_stream
 from core.memory import search as memory_search
+from core.router_outcomes import record_outcome
 from core.telemetry import record_cache, record_latency
 
 _DEPTH_INSTRUCTIONS = {
@@ -272,6 +273,52 @@ def _build_prompt(query: str, sources: list[dict], depth: str) -> str:
     )
 
 
+def _resolve_search_with_nic(
+    query: str, mode: str = "auto", depth: str = "balanced", tier: str = "balanced"
+) -> tuple[str, dict]:
+    """Resolve effective search mode and return any NIC shadow recommendation metadata."""
+    nic_meta: dict = {}
+    q = (query or "").strip().lower()
+    if q:
+        try:
+            from nic.config import get_nic_config
+            from nic.serving import recommend as nic_recommend
+
+            cfg = get_nic_config()
+            nic_rec = nic_recommend(q, depth=depth, explicit_tier=tier if tier in ("fast", "balanced", "pro") else None)
+            is_ood = bool(nic_rec.uncertainty.get("is_ood", False))
+            nic_meta = {
+                "request_id": nic_rec.request_id,
+                "category": nic_rec.intent,
+                "predicted_agent": nic_rec.agents[0] if nic_rec.agents else None,
+                "predicted_model_tier": nic_rec.model_tier,
+                "predicted_search_strategy": nic_rec.search_strategy,
+                "confidence": nic_rec.confidence,
+                "confidence_band": nic_rec.confidence_band,
+                "is_ood": is_ood,
+                "predicted_latency_ms": nic_rec.predicted_latency_ms,
+                "predicted_tokens": nic_rec.predicted_tokens,
+                "fallback_status": nic_rec.fallback_recommendation,
+            }
+            m = (mode or "auto").strip().lower()
+            if m in ("none", "targeted", "deep"):
+                return m, nic_meta
+            if q in _NO_SEARCH_GREETINGS or (len(q.split()) <= 2 and q.rstrip("?!.") in _NO_SEARCH_GREETINGS):
+                return "none", nic_meta
+            if any(q.startswith(p) for p in _LOCAL_TASK_PREFIXES) and "latest" not in q and "202" not in q:
+                return "none", nic_meta
+            if depth == "detailed":
+                return "deep", nic_meta
+            if nic_rec.confidence_band == "high" and not is_ood:
+                if nic_rec.deployment_mode == "assisted":
+                    return nic_rec.search_strategy, nic_meta
+                if nic_rec.deployment_mode == "active" and "search_strategy" in cfg.active_allowed_decisions:
+                    return nic_rec.search_strategy, nic_meta
+        except Exception:
+            pass
+    return resolve_search_mode(query, mode=mode, depth=depth), nic_meta
+
+
 def run_search(
     query: str,
     max_results: int = 5,
@@ -284,12 +331,15 @@ def run_search(
     if not q:
         return {"query": q, "answer": "", "sources": [], "tier": tier, "depth": depth, "mode": "none"}
 
-    effective_mode = resolve_search_mode(q, mode=mode, depth=depth)
+    t0 = time.perf_counter()
+    effective_mode, nic_meta = _resolve_search_with_nic(q, mode=mode, depth=depth, tier=tier)
     sources = _gather_sources(q, max_results, effective_mode=effective_mode)
     prompt = _build_prompt(q, sources, depth)
     answer = ask(prompt, tier=tier)
 
+    status = "completed"
     if not answer or answer.startswith("LLM error:"):
+        status = "fallback"
         if sources:
             answer = "\n\n".join(
                 f"[{i}] **{s['title']}**: {s['snippet']}" for i, s in enumerate(sources[:4], 1)
@@ -299,6 +349,21 @@ def run_search(
                 "Could not reach live web search or the Gemini API. "
                 "Verify your internet connection and `GEMINI_API_KEY` in `.env`."
             )
+
+    elapsed_ms = (time.perf_counter() - t0) * 1000.0
+    record_outcome(
+        task=q,
+        category=str(nic_meta.pop("category", "web_research")),
+        selected_model=tier,
+        selected_agent="search_engine",
+        strategy=f"search:{effective_mode}",
+        actual_search_strategy=effective_mode,
+        total_latency_ms=elapsed_ms,
+        tokens=None,
+        status=status,
+        confidence=float(nic_meta.pop("confidence", 0.0)),
+        **nic_meta,
+    )
 
     return {
         "query": q,
@@ -324,19 +389,36 @@ def stream_search(
         yield "done", ""
         return
 
-    effective_mode = resolve_search_mode(q, mode=mode, depth=depth)
+    t0 = time.perf_counter()
+    effective_mode, nic_meta = _resolve_search_with_nic(q, mode=mode, depth=depth, tier=tier)
     sources = _gather_sources(q, max_results, effective_mode=effective_mode)
     yield "sources", sources
 
     prompt = _build_prompt(q, sources, depth)
+    status = "completed"
     try:
         for delta in generate_stream(prompt, tier=tier):
             yield "chunk", delta
     except Exception:
+        status = "fallback"
         fallback = (
             "\n\n".join(f"[{i}] **{s['title']}**: {s['snippet']}" for i, s in enumerate(sources[:4], 1))
             if sources
             else "Could not reach Gemini streaming API."
         )
         yield "chunk", fallback
+    elapsed_ms = (time.perf_counter() - t0) * 1000.0
+    record_outcome(
+        task=q,
+        category=str(nic_meta.pop("category", "web_research")),
+        selected_model=tier,
+        selected_agent="search_engine",
+        strategy=f"search:{effective_mode}",
+        actual_search_strategy=effective_mode,
+        total_latency_ms=elapsed_ms,
+        tokens=None,
+        status=status,
+        confidence=float(nic_meta.pop("confidence", 0.0)),
+        **nic_meta,
+    )
     yield "done", ""

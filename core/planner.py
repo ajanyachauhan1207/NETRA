@@ -3,10 +3,12 @@
 import json
 import re
 import time
+import uuid
 from concurrent.futures import ThreadPoolExecutor
 
 from agents import code, data, deploy, ml, research, security, vision
 from agents.eval_agent import _judge, ungrounded_numbers, ungrounded_urls
+from cie import AgentHandoff, build_agent_context, build_handoff, get_cie_metrics, get_memory_store
 from core import knowledge_graph, memory
 from core.llm import ask
 from core.neural_router import predict_tier, predict_workflow
@@ -268,17 +270,27 @@ def _judge_claims(answer: str, evidence: str) -> list[str]:
 
 
 def run_plan(task: str, use_judge: bool = True) -> dict:
-    """Plan, run each stage (in parallel when grouped) with self-checks, then merge."""
+    """Plan, run each stage (in parallel when grouped) with CIE context routing, then merge."""
     plan = make_plan(task)
+    task_id = uuid.uuid4().hex[:12]
+    mem_store = get_memory_store()
+    cie_metrics = get_cie_metrics()
     steps, structured_steps, context, all_evidence = [], [], "", ""
+    handoffs: list[AgentHandoff] = []
 
     for stage in _group_stages(plan):
         stage_inputs = []
         for idx, step in stage:
-            instruction = step["instruction"]
-            if context:
-                instruction += "\n\nResults from earlier steps:\n" + context
-            print(f"[plan] step {idx}: {step['agent']} -> {step['instruction'][:80]}")
+            step_handoffs = [h.model_copy(update={"dest_agent": step["agent"]}) for h in handoffs]
+            pkg = build_agent_context(
+                agent_id=step["agent"],
+                task=step["instruction"],
+                task_id=task_id,
+                handoffs=step_handoffs,
+                store=mem_store,
+            )
+            instruction = pkg.rendered_context if step_handoffs else step["instruction"]
+            print(f"[plan] step {idx}: {step['agent']} (cie={pkg.compressed_tokens}tok) -> {step['instruction'][:80]}")
             stage_inputs.append((idx, step, instruction))
 
         if len(stage_inputs) == 1:
@@ -309,10 +321,38 @@ def run_plan(task: str, use_judge: bool = True) -> dict:
                     "result": r["answer"],
                 }
             )
-            structured_steps.append(r["structured"])
+            st = r["structured"]
+            structured_steps.append(st)
             all_evidence += "\n" + r["evidence"]
-            body = r["answer"][:6000] or "(no answer produced)"
-            arts = [a.path for a in r["structured"].artifacts]
+            arts = [a.path for a in st.artifacts]
+            if arts:
+                mem_store.add_task_memory(
+                    task_id,
+                    "artifacts",
+                    f"Artifacts from {step['agent']}: {', '.join(arts)}",
+                    source=step["agent"],
+                )
+            handoff = build_handoff(
+                source_agent=step["agent"],
+                dest_agent="*",
+                task_id=task_id,
+                status=status,
+                answer=r["answer"],
+                artifacts=arts,
+                problems=r["problems"],
+                confidence=0.95 if status == "ok" else 0.55,
+            )
+            handoffs.append(handoff)
+            mem_store.add_handoff(handoff)
+            cie_metrics.record_execution(
+                agent_id=step["agent"],
+                input_tokens=max(0, st.tokens // 2),
+                output_tokens=max(0, st.tokens - (st.tokens // 2)),
+                latency_ms=st.seconds * 1000.0,
+                completed=(status == "ok"),
+                rework=(r["attempts"] > 1),
+            )
+            body = "; ".join(handoff.key_findings) or (r["answer"][:1200] or "(no answer produced)")
             art_line = f"Artifacts produced: {arts}\n" if arts else ""
             context += f"\nStep {idx} ({step['agent']}) [{status}]:\n{art_line}{body}\n"
             if r["problems"]:

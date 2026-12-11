@@ -18,14 +18,14 @@ export type StateColorProfile = {
 };
 
 export const STATE_COLORS: Record<NetraAnimState, StateColorProfile> = {
-  idle: { primary: '#38bdf8', secondary: '#1e3a5f', accent: '#d9a441', glow: 0.48 },
-  listening: { primary: '#2dd4bf', secondary: '#0f4c5c', accent: '#67e8f9', glow: 0.78 },
-  processing: { primary: '#00d9ff', secondary: '#0284c7', accent: '#7dd3fc', glow: 1.05 },
-  analyzing: { primary: '#a855f7', secondary: '#4c1d95', accent: '#f0abfc', glow: 1.15 },
-  executing: { primary: '#38bdf8', secondary: '#6366f1', accent: '#fbbf24', glow: 1.2 },
-  success: { primary: '#10b981', secondary: '#065f46', accent: '#fbbf24', glow: 1.35 },
-  error: { primary: '#ef4444', secondary: '#7f1d1d', accent: '#f97316', glow: 1.25 },
-  offline: { primary: '#475569', secondary: '#1e293b', accent: '#64748b', glow: 0.2 },
+  idle: { primary: '#168C9A', secondary: '#07565A', accent: '#D99B55', glow: 0.85 },
+  listening: { primary: '#14b8a6', secondary: '#083344', accent: '#f5efe6', glow: 0.92 },
+  processing: { primary: '#ea580c', secondary: '#431407', accent: '#f59e0b', glow: 1.18 },
+  analyzing: { primary: '#9333ea', secondary: '#2e1065', accent: '#e89b93', glow: 1.28 },
+  executing: { primary: '#14b8a6', secondary: '#083344', accent: '#34d399', glow: 1.32 },
+  success: { primary: '#10b981', secondary: '#064e3b', accent: '#fbbf24', glow: 1.42 },
+  error: { primary: '#dc2626', secondary: '#450a0a', accent: '#ea580c', glow: 1.05 },
+  offline: { primary: '#475569', secondary: '#1e293b', accent: '#785a3a', glow: 0.25 },
 };
 
 export class ColorController {

@@ -145,6 +145,91 @@ def evaluate_report(module, task: str) -> EvaluationReport:
         unsupported_claims=r.get("unsupported_claims", []),
         passed=passed,
     )
+
+
+def check_grounding(answer: str, evidence: str) -> str:
+    """Tool: check whether numbers and URLs in answer are grounded in evidence."""
+    nums = ungrounded_numbers(answer, evidence)
+    urls = ungrounded_urls(answer, evidence)
+    return json.dumps({"ungrounded_numbers": nums, "ungrounded_urls": urls, "grounded": not nums and not urls})
+
+
+from core.agent import BaseAgent  # noqa: E402
+
+
+class EvaluationAgent(BaseAgent):
+    name = "eval"
+    max_steps = 6
+    system_prompt = (
+        "You are NETRA Evaluation Agent, the 8th specialist capability.\n"
+        "Verify claims, numbers, URLs, and output quality against provided evidence."
+    )
+
+
+_agent = EvaluationAgent(tools=[check_grounding])
+
+
+def run(state: TaskState) -> dict[str, str]:
+    """Run EvaluationAgent as a runtime specialist."""
+    res = _agent.run(state.task, require_approval=state.require_approval, tier=state.tier)
+    return {
+        "agent": "eval",
+        "result": res.answer,
+        "status": res.status,
+        "approval_id": res.approval_id,
+    }
+
+
+def verify_software(answer: str, evidence: str = "") -> dict:
+    """Deterministic software verification: checks execution evidence, exit codes, and static risks."""
+    failures: list[str] = []
+    if not (answer or "").strip():
+        failures.append("empty_software_output")
+    if "exit=" in evidence and "exit=0" not in evidence:
+        failures.append("nonzero_exit_code_in_execution")
+    for risky in ("eval(", "exec(", "shell=True", "pickle.loads"):
+        if risky in answer and "avoid" not in answer.lower():
+            failures.append(f"static_risk_detected:{risky}")
+    return {"domain": "software", "passed": len(failures) == 0, "failures": failures}
+
+
+def verify_research(answer: str, evidence: str = "") -> dict:
+    """Deterministic research verification: checks URLs, numbers, and citation grounding."""
+    failures: list[str] = []
+    if not (answer or "").strip():
+        failures.append("empty_research_output")
+    if evidence:
+        nums = ungrounded_numbers(answer, evidence)
+        urls = ungrounded_urls(answer, evidence)
+        if nums:
+            failures.append(f"ungrounded_numbers:{nums[:5]}")
+        if urls:
+            failures.append(f"ungrounded_urls:{urls[:5]}")
+    return {"domain": "research", "passed": len(failures) == 0, "failures": failures}
+
+
+def verify_analytical(answer: str, evidence: str = "") -> dict:
+    """Deterministic analytical verification: checks numeric grounding and non-empty metrics."""
+    failures: list[str] = []
+    if not (answer or "").strip():
+        failures.append("empty_analytical_output")
+    if not _NUM.search(answer or ""):
+        failures.append("missing_quantitative_metrics")
+    if evidence:
+        nums = ungrounded_numbers(answer, evidence)
+        if nums:
+            failures.append(f"ungrounded_numbers:{nums[:5]}")
+    return {"domain": "analytical", "passed": len(failures) == 0, "failures": failures}
+
+
+def verify_task_output(domain: str, answer: str, evidence: str = "") -> dict:
+    """Dispatch deterministic verification by task domain."""
+    d = (domain or "").strip().lower()
+    if d in ("code", "software", "deploy", "security"):
+        return verify_software(answer, evidence)
+    if d in ("data", "ml", "analytical"):
+        return verify_analytical(answer, evidence)
+    return verify_research(answer, evidence)
     """NETRA Eval: checks that an agent's answer is grounded in its tool evidence."""
 
 import json
@@ -274,3 +359,88 @@ def evaluate_report(module, task: str) -> EvaluationReport:
         unsupported_claims=r.get("unsupported_claims", []),
         passed=passed,
     )
+
+
+def check_grounding(answer: str, evidence: str) -> str:
+    """Tool: check whether numbers and URLs in answer are grounded in evidence."""
+    nums = ungrounded_numbers(answer, evidence)
+    urls = ungrounded_urls(answer, evidence)
+    return json.dumps({"ungrounded_numbers": nums, "ungrounded_urls": urls, "grounded": not nums and not urls})
+
+
+from core.agent import BaseAgent  # noqa: E402
+
+
+class EvaluationAgent(BaseAgent):
+    name = "eval"
+    max_steps = 6
+    system_prompt = (
+        "You are NETRA Evaluation Agent, the 8th specialist capability.\n"
+        "Verify claims, numbers, URLs, and output quality against provided evidence."
+    )
+
+
+_agent = EvaluationAgent(tools=[check_grounding])
+
+
+def run(state: TaskState) -> dict[str, str]:
+    """Run EvaluationAgent as a runtime specialist."""
+    res = _agent.run(state.task, require_approval=state.require_approval, tier=state.tier)
+    return {
+        "agent": "eval",
+        "result": res.answer,
+        "status": res.status,
+        "approval_id": res.approval_id,
+    }
+
+
+def verify_software(answer: str, evidence: str = "") -> dict:
+    """Deterministic software verification: checks execution evidence, exit codes, and static risks."""
+    failures: list[str] = []
+    if not (answer or "").strip():
+        failures.append("empty_software_output")
+    if "exit=" in evidence and "exit=0" not in evidence:
+        failures.append("nonzero_exit_code_in_execution")
+    for risky in ("eval(", "exec(", "shell=True", "pickle.loads"):
+        if risky in answer and "avoid" not in answer.lower():
+            failures.append(f"static_risk_detected:{risky}")
+    return {"domain": "software", "passed": len(failures) == 0, "failures": failures}
+
+
+def verify_research(answer: str, evidence: str = "") -> dict:
+    """Deterministic research verification: checks URLs, numbers, and citation grounding."""
+    failures: list[str] = []
+    if not (answer or "").strip():
+        failures.append("empty_research_output")
+    if evidence:
+        nums = ungrounded_numbers(answer, evidence)
+        urls = ungrounded_urls(answer, evidence)
+        if nums:
+            failures.append(f"ungrounded_numbers:{nums[:5]}")
+        if urls:
+            failures.append(f"ungrounded_urls:{urls[:5]}")
+    return {"domain": "research", "passed": len(failures) == 0, "failures": failures}
+
+
+def verify_analytical(answer: str, evidence: str = "") -> dict:
+    """Deterministic analytical verification: checks numeric grounding and non-empty metrics."""
+    failures: list[str] = []
+    if not (answer or "").strip():
+        failures.append("empty_analytical_output")
+    if not _NUM.search(answer or ""):
+        failures.append("missing_quantitative_metrics")
+    if evidence:
+        nums = ungrounded_numbers(answer, evidence)
+        if nums:
+            failures.append(f"ungrounded_numbers:{nums[:5]}")
+    return {"domain": "analytical", "passed": len(failures) == 0, "failures": failures}
+
+
+def verify_task_output(domain: str, answer: str, evidence: str = "") -> dict:
+    """Dispatch deterministic verification by task domain."""
+    d = (domain or "").strip().lower()
+    if d in ("code", "software", "deploy", "security"):
+        return verify_software(answer, evidence)
+    if d in ("data", "ml", "analytical"):
+        return verify_analytical(answer, evidence)
+    return verify_research(answer, evidence)

@@ -16,6 +16,7 @@ class NICRequest(BaseModel):
     """Normalized input context sent to NIC for routing & resource recommendations."""
 
     task: str
+    request_id: str | None = None
     user_role: str = "viewer"
     depth: str = "balanced"
     has_attachments: bool = False
@@ -28,6 +29,7 @@ class NICRequest(BaseModel):
 class NICRecommendation(BaseModel):
     """Structured intelligence decision emitted by NIC (advisory or enforced by orchestrator)."""
 
+    request_id: str | None = None
     intent: str
     agents: list[str]
     model_tier: ModelTier

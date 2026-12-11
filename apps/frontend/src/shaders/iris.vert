@@ -41,11 +41,17 @@ void main() {
   float innerSlope = smoothstep(uPupilRadius * 0.88, 0.44, r);
   float outerSlope = smoothstep(1.0, 0.72, r);
 
-  float relief = (wideRidge * 0.022 + radialRidge * 0.036 + fineRidge * 0.016) * innerSlope * outerSlope;
-  relief += collarette * 0.045;
-  relief -= (1.0 - innerSlope) * 0.048;
+  // Radial fibre compression/stretching as the pupil dilates and contracts
+  float deformZone = smoothstep(0.95, uPupilRadius, r);
+  float dilationDelta = (uPupilRadius - 0.265) * 0.42 * deformZone;
+  vec2 radUnit = length(centered) > 0.0001 ? normalize(centered) : vec2(1.0, 0.0);
+  pos.xy += radUnit * dilationDelta * 0.65;
 
-  pos.z += relief * uDisplacement * (1.0 + uIntensity * 0.16);
+  float relief = (wideRidge * 0.024 + radialRidge * 0.040 + fineRidge * 0.018) * innerSlope * outerSlope;
+  relief += collarette * 0.052;
+  relief -= (1.0 - innerSlope) * 0.052;
+
+  pos.z += relief * uDisplacement * (1.0 + uIntensity * 0.18);
 
   vPos = pos;
   vElevation = relief;

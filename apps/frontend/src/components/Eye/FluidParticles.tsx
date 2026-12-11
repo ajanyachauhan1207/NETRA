@@ -11,42 +11,49 @@ export function FluidParticles() {
   const matRef = useRef<THREE.ShaderMaterial | null>(null);
   const count = particleFieldController.config.particleCount;
 
-  // Tapered 5-sided crystalline micro-shard geometry (distinct physical nanostructure, not a dot)
+  // Microscopic irregular sand-grain geometry (tiny granular dust & energy fragments)
   const geometry = useMemo(() => {
-    const geo = new THREE.CylinderGeometry(0.0022, 0.0075, 0.056, 5, 1, false);
+    const geo = new THREE.IcosahedronGeometry(0.0068, 0);
     const basePos = new Float32Array(count * 3);
     const specs = new Float32Array(count * 4);
     const stream = new Float32Array(count * 3);
 
     for (let i = 0; i < count; i++) {
-      // 3 overlapping coherent streams: 0=primary sweeping stream, 1=secondary merging branch, 2=deep current
-      const streamId = i % 10 < 5 ? 0 : i % 10 < 8 ? 1 : 2;
-      const layer = streamId === 2 ? 0.0 : i % 4 === 0 ? 1.0 : 0.5;
-      const bandOffset = (Math.random() - 0.5) * (streamId === 0 ? 1.85 : streamId === 1 ? 1.4 : 3.2);
+      // 4 interconnected orbital belts: 0=Inner Belt, 1=Primary Belt, 2=Outer Belt, 3=Background Volumetric Field
+      const mod10 = i % 20;
+      const streamId = mod10 < 5 ? 0 : mod10 < 12 ? 1 : mod10 < 16 ? 2 : 3;
+      const layer = streamId === 3 ? 0.0 : streamId === 2 ? 0.25 : streamId === 1 ? 0.65 : 1.0;
+      const angle = Math.random() * Math.PI * 2;
+      const radius =
+        streamId === 0
+          ? 2.04 + Math.random() * 0.44
+          : streamId === 1
+            ? 2.40 + Math.random() * 1.12
+            : streamId === 2
+              ? 3.42 + Math.random() * 1.65
+              : 2.15 + Math.random() * 4.25;
+      const tiltZ =
+        streamId === 0
+          ? (Math.random() - 0.5) * 0.42
+          : streamId === 1
+            ? Math.sin(angle + 0.6) * 0.68 + (Math.random() - 0.5) * 0.40
+            : streamId === 2
+              ? Math.cos(angle - 0.4) * 1.05 + (Math.random() - 0.5) * 0.95
+              : -1.65 - Math.random() * 1.75;
 
-      const x = (Math.random() - 0.5) * 11.6;
-      const yBase = streamId === 0 ? 0.15 : streamId === 1 ? -0.35 : 0.0;
-      const y = yBase + bandOffset;
-      const z =
-        layer === 0.0
-          ? -2.5 + Math.random() * 0.9
-          : layer === 0.5
-            ? -1.1 + Math.random() * 1.1
-            : 0.25 + Math.random() * 0.9;
+      basePos[i * 3] = angle;
+      basePos[i * 3 + 1] = radius;
+      basePos[i * 3 + 2] = tiltZ;
 
-      basePos[i * 3] = x;
-      basePos[i * 3 + 1] = y;
-      basePos[i * 3 + 2] = z;
-
-      // Subtle variations in length, width, depth layer & metallic/gold tone
-      specs[i * 4] = 0.65 + Math.random() * 1.15;
-      specs[i * 4 + 1] = 0.7 + Math.random() * 0.85;
+      // Fine sand-grain size variation + warm gold & navy-blue highlights
+      specs[i * 4] = 0.48 + Math.random() * 1.05;
+      specs[i * 4 + 1] = 0.48 + Math.random() * 0.92;
       specs[i * 4 + 2] = layer;
       specs[i * 4 + 3] = Math.random();
 
       stream[i * 3] = streamId;
-      stream[i * 3 + 1] = Math.random() * 10.0;
-      stream[i * 3 + 2] = bandOffset;
+      stream[i * 3 + 1] = Math.random() * 14.0;
+      stream[i * 3 + 2] = (Math.random() - 0.5) * 0.34;
     }
 
     geo.setAttribute('aBasePos', new THREE.InstancedBufferAttribute(basePos, 3));
@@ -84,9 +91,13 @@ export function FluidParticles() {
       uTurbulence: { value: 0.24 },
       uVortexStrength: { value: 0.28 },
       uNeuralIntensity: { value: 0.42 },
+      uOrbitalSpeed: { value: 0.35 },
+      uOutwardFlow: { value: 0.0 },
       uReveal: { value: 1.0 },
-      uPrimary: { value: new THREE.Color('#7dd3fc') },
-      uAccent: { value: new THREE.Color('#e2a84b') },
+      uPrimary: { value: new THREE.Color('#1e66ff') },
+      uSecondary: { value: new THREE.Color('#071633') },
+      uAccent: { value: new THREE.Color('#e69d2c') },
+      uSilver: { value: new THREE.Color('#dbeafe') },
       uGlowIntensity: { value: 0.82 },
       uPulse0: { value: new THREE.Vector4(0, 0, -1, 0) },
       uPulse1: { value: new THREE.Vector4(0, 0, -1, 0) },
@@ -96,10 +107,8 @@ export function FluidParticles() {
     []
   );
 
-  useFrame(({ clock }, dt) => {
+  useFrame(({ clock }) => {
     const ctrl = particleFieldController;
-    ctrl.step(dt);
-
     const mat = matRef.current;
     if (!mat) return;
     const eng = sharedAnimationEngine;
@@ -115,12 +124,16 @@ export function FluidParticles() {
     mat.uniforms.uAttractStrength.value = cfg.attractionStrength;
     mat.uniforms.uRepulseStrength.value = cfg.repulsionStrength;
     mat.uniforms.uFlowIntensity.value = cfg.flowIntensity * (0.85 + eng.iris.neuralIntensity * 0.45);
-    mat.uniforms.uTurbulence.value = cfg.turbulence;
+    mat.uniforms.uTurbulence.value = cfg.turbulence * (0.65 + eng.iris.neuralIntensity * 0.6);
     mat.uniforms.uVortexStrength.value = cfg.vortexStrength;
     mat.uniforms.uNeuralIntensity.value = eng.iris.neuralIntensity;
+    mat.uniforms.uOrbitalSpeed.value = eng.reducedMotion ? 0.12 : eng.current.particleSpeed;
+    mat.uniforms.uOutwardFlow.value = eng.outwardFlow;
     mat.uniforms.uReveal.value = eng.startupProgress * (1.0 - eng.closingProgress);
     mat.uniforms.uPrimary.value.copy(eng.iris.primary);
+    mat.uniforms.uSecondary.value.copy(eng.iris.secondary);
     mat.uniforms.uAccent.value.copy(eng.iris.accent);
+    mat.uniforms.uSilver.value.copy(eng.iris.silver);
     mat.uniforms.uGlowIntensity.value = cfg.glowIntensity;
 
     const p = ctrl.pulses;

@@ -192,6 +192,7 @@ def run_task(task: str, require_approval: bool = False, tier: str | None = None)
         pass
     chosen_tier = tier or strat.get("tier") or "balanced"
     nic_agent_override: str | None = None
+    nic_rec = None
     try:
         from nic.config import get_nic_config
         from nic.serving import recommend as nic_recommend
@@ -210,6 +211,21 @@ def run_task(task: str, require_approval: bool = False, tier: str | None = None)
                 nic_agent_override = nic_rec.agents[0]
     except Exception:
         pass
+    nic_meta = (
+        {
+            "request_id": nic_rec.request_id,
+            "predicted_agent": nic_rec.agents[0] if nic_rec.agents else None,
+            "predicted_model_tier": nic_rec.model_tier,
+            "predicted_search_strategy": nic_rec.search_strategy,
+            "confidence_band": nic_rec.confidence_band,
+            "is_ood": bool(nic_rec.uncertainty.get("is_ood", False)),
+            "predicted_latency_ms": nic_rec.predicted_latency_ms,
+            "predicted_tokens": nic_rec.predicted_tokens,
+            "fallback_status": nic_rec.fallback_recommendation,
+        }
+        if nic_rec is not None
+        else {}
+    )
     plugin_hit = match_plugin_keyword(task)
     if plugin_hit:
         pmod = get_plugin_module(plugin_hit)
@@ -233,7 +249,9 @@ def run_task(task: str, require_approval: bool = False, tier: str | None = None)
                 confidence=float(strat.get("confidence") or 1.0),
                 total_latency_ms=elapsed_ms,
                 agent_ms=elapsed_ms,
+                tokens=None,
                 status=out.get("status", "completed"),
+                **nic_meta,
             )
             return TaskResponse(
                 task=task,
@@ -242,9 +260,18 @@ def run_task(task: str, require_approval: bool = False, tier: str | None = None)
                 status=out.get("status", "completed"),
                 approval_id=out.get("approval_id"),
             )
+    task_for_agent = task
+    try:
+        from rag import agentic_retrieve
+
+        rag_res = agentic_retrieve(task, agent_id=nic_agent_override or str(strat.get("agent") or "research"))
+        if rag_res.compressed_context:
+            task_for_agent = f"{task}\n\n{rag_res.compressed_context}"
+    except Exception:
+        pass
     final = orchestrator.invoke(
         TaskState(
-            task=task,
+            task=task_for_agent,
             agent=nic_agent_override,  # type: ignore[arg-type]
             require_approval=require_approval,
             tier=chosen_tier,
@@ -255,6 +282,12 @@ def run_task(task: str, require_approval: bool = False, tier: str | None = None)
     state = final if isinstance(final, TaskState) else TaskState.model_validate(final)
     if state.agent is None:
         raise RuntimeError("Orchestrator finished without choosing an agent.")
+    try:
+        from cie import build_agent_context
+
+        build_agent_context(agent_id=state.agent, task=task)
+    except Exception:
+        pass
     record_outcome(
         task=task,
         category=strat.get("intent", "unknown"),
@@ -264,10 +297,12 @@ def run_task(task: str, require_approval: bool = False, tier: str | None = None)
         confidence=float(strat.get("confidence") or 0.0),
         total_latency_ms=elapsed_ms,
         agent_ms=elapsed_ms,
+        tokens=None,
         status=state.status,
+        **nic_meta,
     )
     return TaskResponse(
-        task=state.task,
+        task=task,
         agent=state.agent,
         result=state.result,
         status=state.status,
