@@ -1,8 +1,31 @@
+# Python & Virtual Environments
 .venv/
+venv/
 __pycache__/
+*.py[cod]
+*.egg-info/
+
+# Environment & Secret Files
 .env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.crt
+*credentials*.json
+
+# Databases, Logs & Runtime State
+*.db
+*.sqlite
+*.sqlite3
 workspace/
 logs/
 memory/
+
+# Frontend & IDE Artifacts
 apps/frontend/node_modules/
+apps/frontend/dist/
 apps/frontend/.env.local
+apps/frontend/tsconfig.tsbuildinfo
+.cursor/

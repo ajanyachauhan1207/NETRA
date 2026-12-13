@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Activity, KeyRound, ShieldCheck, Volume2, X } from 'lucide-react';
+import { Activity, Bird, KeyRound, ShieldCheck, Volume2, X } from 'lucide-react';
 import { audioManager, type AudioPrefs } from '../audio/AudioManager';
+import { mithiEngine } from './Mithi/MithiBehaviourEngine';
+import type { MithiPrefs } from '../types/mithi';
 import { getStoredApiKey, netraApi, setStoredApiKey, type NICStatus, type TelemetrySnapshot } from '../lib/netra';
 
 type Props = {
@@ -14,11 +16,17 @@ export function SettingsModal({ open, onClose, onSaved }: Props) {
   const [testing, setTesting] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
   const [audioPrefs, setAudioPrefs] = useState<AudioPrefs>(() => audioManager.getPrefs());
+  const [mithiPrefs, setMithiPrefs] = useState<MithiPrefs>(() => mithiEngine.getPrefs());
   const [telemetry, setTelemetry] = useState<TelemetrySnapshot | null>(null);
   const [nicStatus, setNicStatus] = useState<NICStatus | null>(null);
 
   useEffect(() => {
-    return audioManager.subscribe(() => setAudioPrefs(audioManager.getPrefs()));
+    const u1 = audioManager.subscribe(() => setAudioPrefs(audioManager.getPrefs()));
+    const u2 = mithiEngine.subscribePrefs(setMithiPrefs);
+    return () => {
+      u1();
+      u2();
+    };
   }, []);
 
   useEffect(() => {
@@ -170,6 +178,70 @@ export function SettingsModal({ open, onClose, onSaved }: Props) {
               </label>
             ))}
           </div>
+        </div>
+
+        {/* MITHI Companion Settings Section */}
+        <div className="audio-settings-box" style={{ marginTop: 12 }}>
+          <div className="audio-settings-head">
+            <span className="modal-title">
+              <Bird size={15} /> MITHI COMPANION (2D FREE-ROAMING)
+            </span>
+            <button
+              className="hud-mini-btn"
+              onClick={() => mithiEngine.flyToCursor()}
+              disabled={!mithiPrefs.enabled}
+            >
+              CALL MITHI
+            </button>
+          </div>
+          <div className="audio-toggles-row">
+            <label className="audio-check">
+              <input
+                type="checkbox"
+                checked={mithiPrefs.enabled}
+                onChange={(e) => mithiEngine.updatePrefs({ enabled: e.target.checked })}
+              />
+              <span>Show MITHI</span>
+            </label>
+            <label className="audio-check">
+              <input
+                type="checkbox"
+                checked={!mithiPrefs.muted}
+                onChange={(e) => mithiEngine.updatePrefs({ muted: !e.target.checked })}
+              />
+              <span>Chirps Enabled</span>
+            </label>
+            <label className="audio-check">
+              <input
+                type="checkbox"
+                checked={mithiPrefs.autonomousRoaming}
+                onChange={(e) => mithiEngine.updatePrefs({ autonomousRoaming: e.target.checked })}
+              />
+              <span>Autonomous Roaming</span>
+            </label>
+            <label className="audio-check">
+              <input
+                type="checkbox"
+                checked={mithiPrefs.reducedMotion}
+                onChange={(e) => mithiEngine.updatePrefs({ reducedMotion: e.target.checked })}
+              />
+              <span>Reduced Motion</span>
+            </label>
+          </div>
+          <label className="audio-slider-item" style={{ marginTop: 8 }}>
+            <div className="audio-slider-label">
+              <span>MITHI Chirp Volume</span>
+              <b>{Math.round(mithiPrefs.volume * 100)}%</b>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.05}
+              value={mithiPrefs.volume}
+              onChange={(e) => mithiEngine.updatePrefs({ volume: Number(e.target.value) })}
+            />
+          </label>
         </div>
 
         {/* Performance Telemetry Section */}

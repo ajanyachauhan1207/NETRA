@@ -38,6 +38,7 @@ import { MemoryPanel } from './components/MemoryPanel';
 import { SettingsModal } from './components/SettingsModal';
 import { SystemsPanel } from './components/SystemsPanel';
 import { WorkspacePanel } from './components/WorkspacePanel';
+import { Mithi } from './components/Mithi/Mithi';
 
 export default function App() {
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -884,6 +885,8 @@ export default function App() {
           </button>
         </div>
       )}
+
+      <Mithi />
     </div>
   );
 }

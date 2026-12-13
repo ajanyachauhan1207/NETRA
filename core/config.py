@@ -2,6 +2,9 @@
 
 import os
 from dataclasses import dataclass
+from dotenv import load_dotenv
+
+load_dotenv()
 
 
 @dataclass(frozen=True)
@@ -50,3 +53,37 @@ def get_settings() -> Settings:
         qdrant_collection=os.getenv("NETRA_QDRANT_COLLECTION", "netra_memory").strip(),
         embedding_model=os.getenv("NETRA_EMBEDDING_MODEL", "all-MiniLM-L6-v2").strip(),
     )
+
+
+def validate_env() -> dict:
+    """Validate required environment configuration without exposing secret values."""
+    s = get_settings()
+    is_prod = s.env == "production"
+    missing: list[str] = []
+    warnings: list[str] = []
+    has_gemini = bool(os.getenv("GEMINI_API_KEY", "").strip())
+    has_openrouter = bool(os.getenv("OPENROUTER_API_KEY", "").strip())
+    if not has_gemini and not has_openrouter:
+        missing.append("GEMINI_API_KEY or OPENROUTER_API_KEY")
+    if is_prod and not (s.api_key or s.rbac_keys):
+        missing.append("NETRA_API_KEY or NETRA_RBAC_KEYS (required in production)")
+    if not is_prod and not (s.api_key or s.rbac_keys):
+        warnings.append("Running in local development mode without RBAC API keys")
+    return {
+        "ok": len(missing) == 0,
+        "env": s.env,
+        "providers_configured": [
+            p for p, ok in (("gemini", has_gemini), ("openrouter", has_openrouter)) if ok
+        ],
+        "missing": missing,
+        "warnings": warnings,
+    }
+
+
+def require_valid_production_env() -> None:
+    """Fail startup in production when authentication credentials are missing."""
+    s = get_settings()
+    if s.env == "production" and not (s.api_key or s.rbac_keys):
+        raise RuntimeError(
+            "Refusing to start in production (NETRA_ENV=production) without NETRA_API_KEY or NETRA_RBAC_KEYS."
+        )

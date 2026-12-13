@@ -2,9 +2,9 @@ services:
   postgres:
     image: postgres:16-alpine
     environment:
-      POSTGRES_USER: netra
-      POSTGRES_PASSWORD: netra_dev_password
-      POSTGRES_DB: netra
+      POSTGRES_USER: ${POSTGRES_USER:-netra}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-netra}
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -30,7 +30,7 @@ services:
     env_file:
       - .env
     environment:
-      NETRA_DATABASE_URL: postgresql://netra:netra_dev_password@postgres:5432/netra
+      NETRA_DATABASE_URL: ${NETRA_DATABASE_URL:-postgresql://${POSTGRES_USER:-netra}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}@postgres:5432/${POSTGRES_DB:-netra}}
       NETRA_QDRANT_URL: http://qdrant:6333
       NETRA_QDRANT_COLLECTION: netra_memory
     depends_on:

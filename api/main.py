@@ -18,7 +18,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Res
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from core.config import get_settings
+from core.config import get_settings, require_valid_production_env
 
 from core.jobs import cancel_job, get_job, list_jobs, submit_job
 from core.knowledge_graph import summary as graph_summary
@@ -61,8 +61,10 @@ app = FastAPI(title="NETRA", version="0.1.0")
 
 @app.on_event("startup")
 def _preload_nic_background() -> None:
-    """Warm up local neural router, MiniLM encoder, and NIC artifacts off the event loop."""
+    """Validate production auth config and warm up local neural router off the event loop."""
     import threading
+
+    require_valid_production_env()
 
     def _warm() -> None:
         try:
